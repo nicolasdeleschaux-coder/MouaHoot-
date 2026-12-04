@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Simili Kahoot — Quiz Interactif Temps Réel</title>
+    <title>MouaHoot! — Quiz Interactif Temps Réel</title>
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     <!-- QRCode.js CDN -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
-    <!-- Google Fonts: Inter & Fredoka pour un look festif et ultra lisible -->
+    <!-- PeerJS CDN (WebRTC temps réel sans serveur ni Firebase) -->
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+    <!-- Google Fonts: Fredoka & Inter -->
     <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
     <style>
         :root {
@@ -84,8 +86,8 @@
         input[type="range"].kahoot-slider::-webkit-slider-thumb {
             -webkit-appearance: none;
             appearance: none;
-            width: 38px;
-            height: 38px;
+            width: 40px;
+            height: 40px;
             border-radius: 50%;
             background: #facc15;
             border: 4px solid #ffffff;
@@ -112,7 +114,7 @@
     <!-- Toast de notification global (remplace alert) -->
     <div id="toast-container" class="fixed top-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
 
-    <!-- Modal de confirmation / édition -->
+    <!-- Modal personnalisée (remplace confirm / prompt) -->
     <div id="custom-modal" class="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 hidden items-center justify-center p-4">
         <div class="bg-white text-gray-900 rounded-2xl shadow-2xl max-w-2xl w-full p-6 animate-pop max-h-[90vh] flex flex-col">
             <h3 id="modal-title" class="text-2xl font-bold text-purple-900 mb-2"></h3>
@@ -129,14 +131,14 @@
             <div class="inline-flex items-center justify-center w-20 h-20 rounded-3xl bg-white/15 backdrop-blur-md border border-white/25 shadow-xl mb-4 text-5xl">
                 ⚡
             </div>
-            <h1 class="text-5xl sm:text-6xl font-bold tracking-tight drop-shadow-lg">Simili Kahoot</h1>
-            <p class="text-purple-200 text-lg mt-2 font-medium">Quiz interactif en temps réel • PC & Smartphones</p>
+            <h1 class="text-5xl sm:text-6xl font-bold tracking-tight drop-shadow-lg">MouaHoot!</h1>
+            <p class="text-purple-200 text-lg mt-2 font-medium">Quiz interactif en temps réel • Sans serveur ni compte</p>
         </div>
 
         <!-- Bandeau reconnexion automatique si session trouvée -->
         <div id="reconnect-banner" class="hidden w-full max-w-md bg-yellow-400 text-purple-950 rounded-2xl p-4 mb-6 shadow-xl flex items-center justify-between gap-3 animate-pop">
             <div class="text-sm font-bold">
-                <div>Partie en cours détectée !</div>
+                <div>Partie précédente détectée !</div>
                 <div id="reconnect-info" class="font-normal opacity-90"></div>
             </div>
             <div class="flex gap-2">
@@ -171,9 +173,9 @@
             </button>
         </div>
 
-        <div id="firebase-status" class="mt-8 text-xs text-purple-200/80 flex items-center gap-2">
-            <span class="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse" id="fb-dot"></span>
-            <span id="fb-text">Connexion à Firebase en cours...</span>
+        <div class="mt-8 text-xs text-purple-200/80 flex items-center gap-2">
+            <span class="w-2.5 h-2.5 rounded-full bg-green-400"></span>
+            <span>Propulsé par PeerJS (WebRTC) • Prêt à jouer immédiatement</span>
         </div>
     </div>
 
@@ -185,7 +187,11 @@
         <header class="bg-black/25 backdrop-blur-md border-b border-white/10 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-30">
             <div class="flex items-center gap-3">
                 <button id="btn-host-home" class="bg-white/10 hover:bg-white/20 px-3 py-1.5 rounded-xl text-sm font-semibold transition">← Accueil</button>
-                <span class="font-display font-bold text-xl hidden sm:inline">⚡ Simili Kahoot</span>
+                <span class="font-display font-bold text-xl hidden sm:inline">⚡ MouaHoot!</span>
+                <div id="host-peer-status" class="flex items-center gap-1.5 bg-white/10 px-3 py-1 rounded-full text-xs font-semibold">
+                    <span id="host-peer-dot" class="w-2.5 h-2.5 rounded-full bg-yellow-400 animate-pulse"></span>
+                    <span id="host-peer-text">Initialisation...</span>
+                </div>
             </div>
             <div class="flex items-center gap-3">
                 <div id="host-header-pin" class="bg-white text-purple-950 px-4 py-1 rounded-full font-display font-bold text-lg tracking-widest shadow hidden">
@@ -253,7 +259,7 @@
 
                     <div class="mt-5 space-y-3">
                         <button id="btn-edit-json" class="w-full bg-white/15 hover:bg-white/25 text-white font-bold py-3 px-4 rounded-xl transition flex items-center justify-center gap-2">
-                            📝 Éditer le quiz JSON (<span id="quiz-count-badge">8</span> écrans)
+                            📝 Éditer le quiz JSON (<span id="quiz-count-badge">7</span> écrans)
                         </button>
                         <button id="btn-start-game" class="w-full bg-gradient-to-r from-green-400 to-emerald-500 hover:from-green-300 hover:to-emerald-400 text-purple-950 font-display font-bold text-xl py-4 px-6 rounded-2xl shadow-xl transition transform hover:scale-[1.02] active:scale-[0.98]">
                             🚀 Démarrer la partie
@@ -285,7 +291,7 @@
             <!-- En-tête de la question -->
             <div class="flex items-center justify-between gap-4 mb-4">
                 <div class="flex items-center gap-2">
-                    <span id="hq-progress" class="bg-white/15 px-4 py-1.5 rounded-full font-bold text-sm">1 / 8</span>
+                    <span id="hq-progress" class="bg-white/15 px-4 py-1.5 rounded-full font-bold text-sm">1 / 7</span>
                     <span id="hq-badge" class="bg-yellow-400 text-purple-950 px-3 py-1 rounded-full font-extrabold text-xs uppercase tracking-wider hidden"></span>
                 </div>
                 <div class="flex items-center gap-3">
@@ -392,7 +398,7 @@
         <header id="player-header" class="bg-black/25 px-4 py-3 flex items-center justify-between">
             <div class="flex items-center gap-2">
                 <span id="ph-avatar" class="text-2xl">⚡</span>
-                <span id="ph-name" class="font-bold text-sm truncate max-w-[140px]">Simili Kahoot</span>
+                <span id="ph-name" class="font-bold text-sm truncate max-w-[140px]">MouaHoot!</span>
             </div>
             <div class="flex items-center gap-2">
                 <span id="ph-streak" class="hidden bg-orange-500 text-white px-2.5 py-0.5 rounded-full text-xs font-extrabold">🔥 0</span>
@@ -518,117 +524,67 @@
     </div>
 
     <!-- ===================================================================== -->
-    <!-- SCRIPT PRINCIPAL (FIREBASE FIRESTORE + LOGIQUE DE JEU + WEB AUDIO) -->
+    <!-- SCRIPT PRINCIPAL (PEERJS WEBRTC + LOGIQUE DE JEU + WEB AUDIO) -->
     <!-- ===================================================================== -->
-    <script type="module">
-        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
-        import {
-            getFirestore, doc, setDoc, getDoc, updateDoc, deleteDoc,
-            collection, onSnapshot
-        } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
-
+    <script>
         // =====================================================================
-        // 1. CONFIGURATION FIREBASE
+        // 1. CONSTANTES, AVATARS, PSEUDOS & QUIZ DE DÉMONSTRATION COMPLET
         // =====================================================================
-        // Pour votre hébergement Firebase Hosting, remplacez les valeurs dans
-        // DEFAULT_FIREBASE_CONFIG par celles de votre console Firebase.
-        const DEFAULT_FIREBASE_CONFIG = {
-            apiKey: "VOTRE_API_KEY",
-            authDomain: "votre-projet.firebaseapp.com",
-            projectId: "votre-projet",
-            storageBucket: "votre-projet.appspot.com",
-            messagingSenderId: "000000000000",
-            appId: "1:000000000000:web:000000000000"
-        };
+        const SHAPES = [
+            { symbol: '▲', color: '#e21b3c', name: 'Rouge' },
+            { symbol: '◆', color: '#1368ce', name: 'Bleu' },
+            { symbol: '●', color: '#d89e00', name: 'Jaune' },
+            { symbol: '■', color: '#26890c', name: 'Vert' }
+        ];
 
-        const firebaseConfig = typeof __firebase_config !== 'undefined'
-            ? JSON.parse(__firebase_config)
-            : DEFAULT_FIREBASE_CONFIG;
+        const AVATARS = ['😎','🦊','🐼','🦁','🐸','🦄','👾','🤖','👻','🔥','⚡','🍕'];
 
-        const appId = typeof __app_id !== 'undefined' ? __app_id : 'simili-kahoot-prod';
+        const RANDOM_ADJECTIVES = ['Super', 'Turbo', 'Ninja', 'Méga', 'Cosmique', 'Flash', 'Génie', 'Royal', 'Pixel', 'Furtif'];
+        const RANDOM_NOUNS = ['Renard', 'Panda', 'Lama', 'Dragon', 'Tigre', 'Hibou', 'Koala', 'Robot', 'Viking', 'Comète'];
 
-        let app, db, auth, currentUser = null;
-
-        async function initFirebase() {
-            try {
-                app = initializeApp(firebaseConfig);
-                db = getFirestore(app);
-                auth = getAuth(app);
-
-                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
-                    await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
-                    await signInAnonymously(auth);
-                }
-                currentUser = auth.currentUser;
-                document.getElementById('fb-dot').className = 'w-2.5 h-2.5 rounded-full bg-green-400';
-                document.getElementById('fb-text').textContent = 'Connecté en temps réel (Firebase prêt)';
-            } catch (err) {
-                console.error("Erreur Firebase:", err);
-                document.getElementById('fb-dot').className = 'w-2.5 h-2.5 rounded-full bg-red-500';
-                document.getElementById('fb-text').textContent = 'Erreur Firebase : vérifiez votre firebaseConfig.';
-                showToast("Erreur de connexion Firebase. Vérifiez la console.", "error");
-            }
-        }
-
-        // Helpers chemins stricts Firestore (/artifacts/{appId}/public/data/...)
-        const roomDocRef = (pin) => doc(db, 'artifacts', appId, 'public', 'data', 'rooms', String(pin));
-        const playersColRef = (pin) => collection(db, 'artifacts', appId, 'public', 'data', `players_${pin}`);
-        const playerDocRef = (pin, pid) => doc(db, 'artifacts', appId, 'public', 'data', `players_${pin}`, String(pid));
-        const answersColRef = (pin) => collection(db, 'artifacts', appId, 'public', 'data', `answers_${pin}`);
-        const answerDocRef = (pin, qIdx, pid) => doc(db, 'artifacts', appId, 'public', 'data', `answers_${pin}`, `${qIdx}_${pid}`);
-
-        // =====================================================================
-        // 2. QUIZ DE DÉMONSTRATION COMPLET (JSON ÉDITABLE)
-        // =====================================================================
-        const DEFAULT_QUIZ = [
+        // Quiz de démonstration incluant TOUS les types d'écrans (Niveau 1 & 2)
+        let DEFAULT_QUIZ = [
             {
-                type: "slide",
-                title: "Bienvenue dans Simili Kahoot ! 🎉",
-                subtitle: "Préparez vos smartphones : QCM, Vrai/Faux, Blind Test, Réponse courte, Curseur et Sondage vous attendent !",
-                image: "https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=900&q=80"
+                type: 'slide',
+                title: 'Bienvenue dans MouaHoot! ⚡',
+                subtitle: 'Préparez vos smartphones ! Voici un quiz de démonstration présentant tous les types de questions : QCM, Vrai/Faux, Sondage, Réponse courte et Curseur.',
+                image: 'https://images.unsplash.com/photo-1511512578047-dfb367046420?auto=format&fit=crop&w=800&q=80'
             },
             {
-                type: "mcq",
-                title: "Quelle planète est surnommée la planète rouge ?",
+                type: 'qcm',
+                title: 'Quelle est la capitale de la France ?',
                 time: 20,
                 pointsMultiplier: 1,
-                image: "https://images.unsplash.com/photo-1614728894747-a83421e2b9c9?auto=format&fit=crop&w=800&q=80",
-                options: ["Vénus", "Mars", "Jupiter", "Saturne"],
-                correctIndex: 1
+                options: ['Lyon', 'Paris', 'Marseille', 'Bordeaux'],
+                correct: 1
             },
             {
-                type: "tf",
-                title: "Vrai ou Faux : La Grande Muraille de Chine est visible à l'œil nu depuis la Lune.",
+                type: 'tf',
+                title: 'Vrai ou Faux : Le Soleil est une étoile.',
                 time: 15,
                 pointsMultiplier: 1,
-                options: ["Vrai", "Faux"],
-                correctIndex: 1
+                options: ['Vrai', 'Faux'],
+                correct: 0
             },
             {
-                type: "mcq",
-                title: "🎵 Blind Test : Quel est le rythme de cette mélodie synthétisée ?",
+                type: 'poll',
+                title: 'Sondage (0 pt) : Quelle est votre saison préférée ?',
                 time: 20,
-                pointsMultiplier: 1,
-                // Remplacez par "medias/extrait1.mp3" sur votre hébergement !
-                // Si le fichier est introuvable, l'application joue une mélodie de démo intégrée.
-                audio: "demo_blindtest",
-                options: ["Electro / Arcade 8-bit", "Musique Classique", "Jazz Acoustique", "Hard Rock"],
-                correctIndex: 0
+                pointsMultiplier: 0,
+                options: ['Printemps 🌸', 'Été ☀️', 'Automne 🍂', 'Hiver ❄️']
             },
             {
-                type: "short_answer",
-                title: "Quelle est la capitale de l'Islande ? (tolérance majuscules/accents)",
+                type: 'short',
+                title: 'Réponse courte : De quelle couleur est le cheval blanc d\'Henri IV ?',
                 time: 25,
                 pointsMultiplier: 1,
-                acceptedAnswers: ["Reykjavik", "Reykjavík"]
+                acceptedAnswers: ['blanc', 'blanche', 'le blanc']
             },
             {
-                type: "slider",
-                title: "En quelle année l'Homme a-t-il marché sur la Lune pour la première fois ?",
-                time: 20,
-                pointsMultiplier: 1,
+                type: 'slider',
+                title: 'Curseur (Points Doubles !) : En quelle année l\'Homme a-t-il marché sur la Lune ?',
+                time: 25,
+                pointsMultiplier: 2,
                 min: 1950,
                 max: 2000,
                 step: 1,
@@ -636,211 +592,86 @@
                 margin: 3
             },
             {
-                type: "poll",
-                title: "📊 Sondage (0 pt) : Quel type de question préférez-vous ?",
-                time: 15,
-                pointsMultiplier: 0,
-                options: ["QCM Classique", "Blind Test Musical", "Curseur d'estimation", "Réponse courte"]
-            },
-            {
-                type: "mcq",
-                title: "🔥 POINTS DOUBLES ! Quel langage s'exécute nativement dans tous les navigateurs web ?",
+                type: 'qcm',
+                title: 'Question finale (Points Doubles !) : Combien de bits composent un octet ?',
                 time: 20,
                 pointsMultiplier: 2,
-                options: ["Python", "JavaScript", "C++", "Ruby"],
-                correctIndex: 1
+                options: ['4 bits', '8 bits', '16 bits', '32 bits'],
+                correct: 1
             }
         ];
 
-        let currentQuiz = JSON.parse(JSON.stringify(DEFAULT_QUIZ));
-
         // =====================================================================
-        // 3. MOTEUR AUDIO WEB AUDIO API (Zéro fichier externe requis)
+        // 2. UTILITAIRES UI (TOASTS, MODALE, NORMALISATION, FORMATTAGE)
         // =====================================================================
-        const SoundEngine = {
-            ctx: null,
-            muted: false,
-            loopTimer: null,
-            blindTestTimer: null,
-
-            init() {
-                if (!this.ctx) {
-                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-                    if (AudioCtx) this.ctx = new AudioCtx();
-                }
-                if (this.ctx && this.ctx.state === 'suspended') {
-                    this.ctx.resume().catch(() => {});
-                }
-            },
-
-            toggleMute() {
-                this.muted = !this.muted;
-                document.getElementById('mute-icon').textContent = this.muted ? '🔇' : '🔊';
-                document.getElementById('mute-label').textContent = this.muted ? 'Muet' : 'Son activé';
-                if (this.muted) {
-                    this.stopMusic();
-                    const audioEl = document.getElementById('host-audio-el');
-                    if (audioEl) audioEl.muted = true;
-                } else {
-                    const audioEl = document.getElementById('host-audio-el');
-                    if (audioEl) audioEl.muted = false;
-                }
-            },
-
-            playTone(freq, duration, type = 'sine', vol = 0.12) {
-                if (this.muted) return;
-                this.init();
-                if (!this.ctx) return;
-                const osc = this.ctx.createOscillator();
-                const gain = this.ctx.createGain();
-                osc.type = type;
-                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
-                gain.gain.setValueAtTime(vol, this.ctx.currentTime);
-                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
-                osc.connect(gain);
-                gain.connect(this.ctx.destination);
-                osc.start();
-                osc.stop(this.ctx.currentTime + duration);
-            },
-
-            playJoin() {
-                this.playTone(523.25, 0.12, 'triangle', 0.15);
-                setTimeout(() => this.playTone(659.25, 0.18, 'triangle', 0.15), 90);
-            },
-
-            playReveal() {
-                [523, 659, 784, 1046].forEach((f, i) => {
-                    setTimeout(() => this.playTone(f, 0.2, 'triangle', 0.15), i * 80);
-                });
-            },
-
-            playPodium() {
-                const notes = [523, 659, 784, 1046, 784, 1046];
-                notes.forEach((f, i) => {
-                    setTimeout(() => this.playTone(f, 0.25, 'square', 0.08), i * 140);
-                });
-            },
-
-            startLobbyMusic() {
-                this.stopMusic();
-                if (this.muted) return;
-                const notes = [261.6, 329.6, 392.0, 329.6, 293.6, 349.2, 440.0, 349.2];
-                let step = 0;
-                this.loopTimer = setInterval(() => {
-                    if (this.muted) return;
-                    this.playTone(notes[step % notes.length], 0.25, 'sine', 0.06);
-                    step++;
-                }, 420);
-            },
-
-            startCountdownMusic() {
-                this.stopMusic();
-                if (this.muted) return;
-                const bass = [146.8, 146.8, 174.6, 196.0];
-                let step = 0;
-                this.loopTimer = setInterval(() => {
-                    if (this.muted) return;
-                    this.playTone(bass[step % bass.length], 0.15, 'triangle', 0.08);
-                    step++;
-                }, 300);
-            },
-
-            startDemoBlindTest() {
-                this.stopMusic();
-                if (this.muted) return;
-                const melody = [523, 659, 784, 659, 880, 784, 659, 587];
-                let step = 0;
-                this.blindTestTimer = setInterval(() => {
-                    if (this.muted) return;
-                    this.playTone(melody[step % melody.length], 0.18, 'square', 0.07);
-                    step++;
-                }, 260);
-            },
-
-            stopMusic() {
-                if (this.loopTimer) { clearInterval(this.loopTimer); this.loopTimer = null; }
-                if (this.blindTestTimer) { clearInterval(this.blindTestTimer); this.blindTestTimer = null; }
-            }
-        };
-
-        // =====================================================================
-        // 4. UTILITAIRES UI & DONNÉES
-        // =====================================================================
-        const SHAPES = [
-            { svg: '<svg class="w-7 h-7 fill-current" viewBox="0 0 24 24"><polygon points="12,3 22,20 2,20"/></svg>', color: 'bg-[#e21b3c]' },
-            { svg: '<svg class="w-7 h-7 fill-current" viewBox="0 0 24 24"><polygon points="12,2 22,12 12,22 2,12"/></svg>', color: 'bg-[#1368ce]' },
-            { svg: '<svg class="w-7 h-7 fill-current" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/></svg>', color: 'bg-[#d89e00]' },
-            { svg: '<svg class="w-7 h-7 fill-current" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/></svg>', color: 'bg-[#26890c]' }
-        ];
-
-        const AVATARS = ['🦊', '🐼', '🦁', '🐸', '🦄', '🐙', '🤖', '👽', '🦖', '🐧', '🐝', '🚀'];
-        const ADJ_FR = ['Cosmique', 'Turbo', 'Génial', 'Furtif', 'Solaire', 'Éclair', 'Magique', 'Super', 'Royal', 'Bionique'];
-        const NOUN_FR = ['Panda', 'Ninja', 'Renard', 'Dragon', 'Lama', 'Robot', 'Tigre', 'Phénix', 'Koala', 'Faucon'];
-
-        function showView(viewId) {
-            ['view-home', 'view-host', 'view-player'].forEach(id => {
-                document.getElementById(id).classList.toggle('hidden', id !== viewId);
-            });
-        }
-
-        function showHostSubView(subId) {
-            ['host-lobby', 'host-question', 'host-reveal', 'host-leaderboard', 'host-podium'].forEach(id => {
-                document.getElementById(id).classList.toggle('hidden', id !== subId);
-            });
-        }
-
-        function showPlayerSubView(subId) {
-            ['player-join', 'player-lobby', 'player-kicked', 'player-question', 'player-answered', 'player-feedback', 'player-end'].forEach(id => {
-                document.getElementById(id).classList.toggle('hidden', id !== subId);
-            });
-        }
+        const $ = (id) => document.getElementById(id);
 
         function showToast(msg, type = 'info') {
-            const container = document.getElementById('toast-container');
+            const container = $('toast-container');
             const el = document.createElement('div');
-            const colors = type === 'error' ? 'bg-red-600 text-white' : type === 'success' ? 'bg-emerald-600 text-white' : 'bg-purple-950 text-white border border-white/20';
-            el.className = `${colors} px-4 py-3 rounded-2xl shadow-2xl text-sm font-semibold animate-pop pointer-events-auto`;
+            const colors = {
+                info: 'bg-purple-900 border-purple-400 text-white',
+                success: 'bg-emerald-600 border-emerald-300 text-white',
+                error: 'bg-red-600 border-red-300 text-white',
+                warning: 'bg-yellow-400 border-yellow-600 text-purple-950'
+            };
+            el.className = `pointer-events-auto border-l-4 px-4 py-3 rounded-xl shadow-2xl font-semibold text-sm animate-pop ${colors[type] || colors.info}`;
             el.textContent = msg;
             container.appendChild(el);
-            setTimeout(() => el.remove(), 3500);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transform = 'translateX(20px)';
+                el.style.transition = 'all 0.3s';
+                setTimeout(() => el.remove(), 300);
+            }, 3500);
         }
 
-        function openModal(title, bodyHTML, actions) {
-            const modal = document.getElementById('custom-modal');
-            document.getElementById('modal-title').textContent = title;
-            document.getElementById('modal-body').innerHTML = bodyHTML;
-            const actEl = document.getElementById('modal-actions');
-            actEl.innerHTML = '';
+        function openModal(title, bodyHtml, actions = []) {
+            $('modal-title').textContent = title;
+            $('modal-body').innerHTML = bodyHtml;
+            const actBox = $('modal-actions');
+            actBox.innerHTML = '';
             actions.forEach(a => {
                 const btn = document.createElement('button');
-                btn.className = a.className || 'px-4 py-2 rounded-xl font-bold bg-gray-200 text-gray-800 hover:bg-gray-300';
+                btn.className = a.className || 'px-4 py-2 rounded-xl font-bold bg-gray-200 text-gray-800 hover:bg-gray-300 transition';
                 btn.textContent = a.label;
                 btn.onclick = () => {
                     if (a.onClick) a.onClick();
                     if (a.close !== false) closeModal();
                 };
-                actEl.appendChild(btn);
+                actBox.appendChild(btn);
             });
-            modal.classList.remove('hidden');
-            modal.classList.add('flex');
+            $('custom-modal').classList.remove('hidden');
+            $('custom-modal').classList.add('flex');
         }
 
         function closeModal() {
-            const modal = document.getElementById('custom-modal');
-            modal.classList.add('hidden');
-            modal.classList.remove('flex');
+            $('custom-modal').classList.add('hidden');
+            $('custom-modal').classList.remove('flex');
         }
 
         function normalizeText(str) {
             return String(str || '')
                 .trim()
                 .toLowerCase()
-                .normalize("NFD")
-                .replace(/[\u0300-\u036f]/g, "");
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ');
         }
 
         function formatRank(rank) {
-            return rank === 1 ? '1re place' : `${rank}e place`;
+            if (rank === 1) return '1re place 🥇';
+            if (rank === 2) return '2e place 🥈';
+            if (rank === 3) return '3e place 🥉';
+            return `${rank}e place`;
+        }
+
+        function generatePin() {
+            return String(Math.floor(100000 + Math.random() * 900000));
+        }
+
+        function generatePlayerId() {
+            return 'p_' + Math.random().toString(36).substring(2, 10) + Date.now().toString(36);
         }
 
         function shuffleArray(arr) {
@@ -852,991 +683,1312 @@
             return copy;
         }
 
-        function extractYouTubeId(url) {
-            const m = String(url || '').match(/(?:youtu\.be\/|youtube\.com\/(?:embed\/|v\/|watch\?v=|shorts\/))([^&?\/]+)/);
-            return m ? m[1] : null;
+        function getYoutubeEmbedUrl(url) {
+            if (!url) return null;
+            const regExp = /^.*(youtu.be\/|v\/|u\/\w\/|embed\/|watch\?v=|\&v=)([^#\&\?]*).*/;
+            const match = url.match(regExp);
+            if (match && match[2].length === 11) {
+                return `https://www.youtube.com/embed/${match[2]}?autoplay=1&rel=0`;
+            }
+            return null;
         }
 
         // =====================================================================
-        // 5. LOGIQUE HÔTE (PC / PROJECTEUR)
+        // 3. MOTEUR AUDIO SYNTHÉTISÉ (WEB AUDIO API) + BOUTON MUET
         // =====================================================================
-        const HostState = {
-            pin: null,
-            questions: [],
-            qIndex: 0,
-            players: [],
-            answers: [],
-            timerInterval: null,
-            timeLeft: 0,
-            questionStartedAt: 0,
-            unsubPlayers: null,
-            unsubAnswers: null
+        const SoundEngine = {
+            ctx: null,
+            isMuted: false,
+            loopTimer: null,
+            currentMode: null,
+
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            },
+
+            toggleMute() {
+                this.isMuted = !this.isMuted;
+                $('mute-icon').textContent = this.isMuted ? '🔇' : '🔊';
+                $('mute-label').textContent = this.isMuted ? 'Son coupé' : 'Son activé';
+                if (this.isMuted) {
+                    this.stopMusic();
+                } else if (this.currentMode) {
+                    this.playMusic(this.currentMode);
+                }
+            },
+
+            playTone(freq, duration = 0.15, type = 'triangle', volume = 0.08) {
+                if (this.isMuted) return;
+                this.init();
+                if (!this.ctx) return;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, this.ctx.currentTime);
+                gain.gain.setValueAtTime(volume, this.ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, this.ctx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start();
+                osc.stop(this.ctx.currentTime + duration);
+            },
+
+            playMusic(mode) {
+                this.currentMode = mode;
+                this.stopMusic(false);
+                if (this.isMuted) return;
+
+                if (mode === 'lobby') {
+                    const notes = [261.63, 329.63, 392.00, 523.25, 392.00, 329.63];
+                    let i = 0;
+                    this.loopTimer = setInterval(() => {
+                        this.playTone(notes[i % notes.length], 0.25, 'sine', 0.05);
+                        i++;
+                    }, 420);
+                } else if (mode === 'question') {
+                    const bass = [146.83, 146.83, 174.61, 196.00, 146.83, 220.00, 196.00, 174.61];
+                    let i = 0;
+                    this.loopTimer = setInterval(() => {
+                        this.playTone(bass[i % bass.length], 0.14, 'triangle', 0.07);
+                        i++;
+                    }, 280);
+                }
+            },
+
+            stopMusic(clearMode = true) {
+                if (this.loopTimer) {
+                    clearInterval(this.loopTimer);
+                    this.loopTimer = null;
+                }
+                if (clearMode) this.currentMode = null;
+            },
+
+            playGong() {
+                this.playTone(440, 0.4, 'sine', 0.12);
+                setTimeout(() => this.playTone(554.37, 0.5, 'sine', 0.12), 120);
+            },
+
+            playFanfare() {
+                const notes = [523.25, 659.25, 783.99, 1046.50];
+                notes.forEach((n, idx) => {
+                    setTimeout(() => this.playTone(n, 0.35, 'triangle', 0.1), idx * 140);
+                });
+            }
         };
 
-        async function createHostRoom() {
-            if (!currentUser) {
-                showToast("Connexion Firebase non prête.", "error");
-                return;
-            }
-            const pin = String(Math.floor(100000 + Math.random() * 900000));
-            HostState.pin = pin;
-            HostState.players = [];
-            HostState.answers = [];
-
-            try {
-                await setDoc(roomDocRef(pin), {
-                    pin,
-                    status: 'lobby',
-                    currentQuestionIndex: -1,
-                    currentQuestion: null,
-                    showOnPhone: true,
-                    createdAt: Date.now()
-                });
-            } catch (err) {
-                console.error(err);
-                showToast("Impossible de créer la salle sur Firebase.", "error");
-                return;
-            }
-
-            showView('view-host');
-            showHostSubView('host-lobby');
-            document.getElementById('lobby-pin-display').textContent = pin;
-            document.getElementById('header-pin-val').textContent = pin;
-            document.getElementById('host-header-pin').classList.remove('hidden');
-            document.getElementById('quiz-count-badge').textContent = currentQuiz.length;
-
-            // URL et QR Code
-            const joinUrl = `${window.location.origin}${window.location.pathname}?pin=${pin}`;
-            document.getElementById('host-join-url').textContent = joinUrl;
-            const qrContainer = document.getElementById('qrcode-container');
-            qrContainer.innerHTML = '';
-            new QRCode(qrContainer, {
-                text: joinUrl,
-                width: 170,
-                height: 170,
-                colorDark: "#25076b",
-                colorLight: "#ffffff",
-                correctLevel: QRCode.CorrectLevel.M
-            });
-
-            SoundEngine.startLobbyMusic();
-
-            // Écoute temps réel des joueurs
-            if (HostState.unsubPlayers) HostState.unsubPlayers();
-            HostState.unsubPlayers = onSnapshot(playersColRef(pin), (snap) => {
-                const prevCount = HostState.players.length;
-                HostState.players = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                if (HostState.players.length > prevCount) SoundEngine.playJoin();
-                renderLobbyPlayers();
-            }, (err) => console.error("Erreur snapshot joueurs:", err));
-
-            // Écoute temps réel des réponses
-            if (HostState.unsubAnswers) HostState.unsubAnswers();
-            HostState.unsubAnswers = onSnapshot(answersColRef(pin), (snap) => {
-                HostState.answers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                const currentAns = HostState.answers.filter(a => a.qIndex === HostState.qIndex);
-                document.getElementById('hq-answer-count').textContent = currentAns.length;
-            }, (err) => console.error("Erreur snapshot réponses:", err));
-        }
-
-        function renderLobbyPlayers() {
-            const grid = document.getElementById('lobby-players-grid');
-            document.getElementById('lobby-player-count').textContent = HostState.players.length;
-
-            if (HostState.players.length === 0) {
-                grid.innerHTML = `
-                    <div class="w-full h-full flex flex-col items-center justify-center text-purple-200/70 py-12">
-                        <div class="text-4xl mb-2 animate-bounce">⏳</div>
-                        <p>En attente des joueurs...</p>
-                    </div>`;
-                return;
-            }
-
-            grid.innerHTML = '';
-            HostState.players.forEach(p => {
-                const badge = document.createElement('button');
-                badge.className = "bg-white text-purple-950 hover:bg-red-100 hover:text-red-700 px-4 py-2.5 rounded-2xl font-bold shadow-lg flex items-center gap-2 transition animate-pop group";
-                badge.title = "Cliquer pour expulser";
-                badge.innerHTML = `<span class="text-2xl">${p.avatar || '😎'}</span><span>${p.nickname}</span><span class="text-xs opacity-0 group-hover:opacity-100 ml-1">✕</span>`;
-                badge.onclick = () => {
-                    openModal(
-                        "Expulser ce joueur ?",
-                        `<p>Voulez-vous retirer <strong>${p.avatar} ${p.nickname}</strong> de la salle ?</p>`,
-                        [
-                            { label: "Annuler" },
-                            {
-                                label: "Expulser",
-                                className: "px-4 py-2 rounded-xl font-bold bg-red-600 text-white hover:bg-red-700",
-                                onClick: async () => {
-                                    await deleteDoc(playerDocRef(HostState.pin, p.id));
-                                    showToast(`${p.nickname} a été expulsé.`, "info");
-                                }
-                            }
-                        ]
-                    );
-                };
-                grid.appendChild(badge);
-            });
-        }
-
-        function prepareQuestions() {
-            let list = JSON.parse(JSON.stringify(currentQuiz));
-            const shuffleQ = document.getElementById('opt-shuffle-q').checked;
-            const shuffleA = document.getElementById('opt-shuffle-a').checked;
-            const timeOverride = parseInt(document.getElementById('opt-time-override').value, 10);
-
-            if (shuffleQ) list = shuffleArray(list);
-
-            return list.map(q => {
-                if (timeOverride > 0 && q.type !== 'slide') q.time = timeOverride;
-                if (shuffleA && q.type === 'mcq' && Array.isArray(q.options)) {
-                    const indexed = q.options.map((opt, idx) => ({ opt, isCorrect: idx === q.correctIndex }));
-                    const mixed = shuffleArray(indexed);
-                    q.options = mixed.map(m => m.opt);
-                    q.correctIndex = mixed.findIndex(m => m.isCorrect);
-                }
-                return q;
-            });
-        }
-
-        async function startGame() {
-            if (currentQuiz.length === 0) {
-                showToast("Le quiz ne contient aucune question !", "error");
-                return;
-            }
-            HostState.questions = prepareQuestions();
-            HostState.qIndex = 0;
-            await launchQuestion(0);
-        }
-
-        async function launchQuestion(idx) {
-            clearInterval(HostState.timerInterval);
-            SoundEngine.stopMusic();
-
-            const q = HostState.questions[idx];
-            HostState.qIndex = idx;
-            HostState.questionStartedAt = Date.now();
-            const showOnPhone = document.getElementById('opt-show-phone').checked;
-
-            // Préparation des données publiques pour les joueurs (sans la bonne réponse !)
-            const publicQ = {
-                type: q.type,
-                title: q.title,
-                options: q.options || [],
-                min: q.min ?? 0,
-                max: q.max ?? 100,
-                step: q.step ?? 1,
-                pointsMultiplier: q.pointsMultiplier ?? 1
-            };
-
-            await updateDoc(roomDocRef(HostState.pin), {
-                status: 'question',
-                currentQuestionIndex: idx,
-                currentQuestion: publicQ,
-                showOnPhone,
-                questionStartedAt: HostState.questionStartedAt
-            });
-
-            showHostSubView('host-question');
-            document.getElementById('hq-progress').textContent = `${idx + 1} / ${HostState.questions.length}`;
-            document.getElementById('hq-title').textContent = q.title;
-            document.getElementById('hq-answer-count').textContent = '0';
-
-            const subEl = document.getElementById('hq-subtitle');
-            if (q.subtitle) {
-                subEl.textContent = q.subtitle;
-                subEl.classList.remove('hidden');
-            } else {
-                subEl.classList.add('hidden');
-            }
-
-            // Badge spécial (Points doubles, Sondage, Slide...)
-            const badgeEl = document.getElementById('hq-badge');
-            if (q.type === 'slide') {
-                badgeEl.textContent = '📌 Diapositive';
-                badgeEl.classList.remove('hidden');
-            } else if (q.type === 'poll' || q.pointsMultiplier === 0) {
-                badgeEl.textContent = '📊 Sondage (0 pt)';
-                badgeEl.classList.remove('hidden');
-            } else if (q.pointsMultiplier === 2) {
-                badgeEl.textContent = '🔥 Points Doubles (x2)';
-                badgeEl.classList.remove('hidden');
-            } else {
-                badgeEl.classList.add('hidden');
-            }
-
-            // Médias (Image, Audio Blind Test, Vidéo MP4 ou YouTube)
-            renderHostMedia(q);
-
-            // Affichage selon type (Slide vs Question)
-            const timerBox = document.getElementById('hq-timer-box');
-            const ansBox = document.getElementById('hq-answers-box');
-            const skipBtn = document.getElementById('btn-skip-timer');
-            const slideFooter = document.getElementById('hq-slide-footer');
-            const optGrid = document.getElementById('hq-options-grid');
-            optGrid.innerHTML = '';
-
-            if (q.type === 'slide') {
-                timerBox.classList.add('hidden');
-                ansBox.classList.add('hidden');
-                skipBtn.classList.add('hidden');
-                slideFooter.classList.remove('hidden');
-            } else {
-                timerBox.classList.remove('hidden');
-                ansBox.classList.remove('hidden');
-                skipBtn.classList.remove('hidden');
-                slideFooter.classList.add('hidden');
-
-                if (q.type === 'mcq' || q.type === 'tf' || q.type === 'poll') {
-                    q.options.forEach((opt, i) => {
-                        const div = document.createElement('div');
-                        div.className = `btn-ans-${i % 4} rounded-2xl p-5 flex items-center gap-4 text-white font-bold text-xl sm:text-2xl shadow-xl`;
-                        div.innerHTML = `<div class="shrink-0">${SHAPES[i % 4].svg}</div><div class="leading-tight">${opt}</div>`;
-                        optGrid.appendChild(div);
-                    });
-                } else if (q.type === 'short_answer') {
-                    optGrid.innerHTML = `<div class="col-span-full bg-white/10 border border-white/20 rounded-2xl p-5 text-center text-xl font-bold">⌨️ Tapez votre réponse sur votre smartphone !</div>`;
-                } else if (q.type === 'slider') {
-                    optGrid.innerHTML = `<div class="col-span-full bg-white/10 border border-white/20 rounded-2xl p-5 text-center text-xl font-bold">🎚️ Estimez la valeur entre <span class="text-yellow-300">${q.min}</span> et <span class="text-yellow-300">${q.max}</span> sur votre smartphone !</div>`;
-                }
-
-                // Musique de compte à rebours (sauf si audio/vidéo déjà en cours)
-                if (!q.audio && !q.video && !q.youtube) {
-                    SoundEngine.startCountdownMusic();
-                }
-
-                // Démarrage du chronomètre
-                HostState.timeLeft = q.time || 20;
-                document.getElementById('hq-timer').textContent = HostState.timeLeft;
-                HostState.timerInterval = setInterval(() => {
-                    HostState.timeLeft--;
-                    document.getElementById('hq-timer').textContent = Math.max(0, HostState.timeLeft);
-                    if (HostState.timeLeft <= 0) {
-                        clearInterval(HostState.timerInterval);
-                        revealResults();
-                    }
-                }, 1000);
-            }
-        }
-
-        function renderHostMedia(q) {
-            const container = document.getElementById('hq-media-container');
-            container.innerHTML = '';
-
-            if (q.image) {
-                container.innerHTML = `<img src="${q.image}" alt="Média" class="max-h-[300px] rounded-2xl shadow-2xl object-contain border-4 border-white/20" onerror="this.style.display='none'">`;
-            } else if (q.audio) {
-                const isDemo = q.audio === 'demo_blindtest';
-                container.innerHTML = `
-                    <div class="bg-black/30 border border-white/20 rounded-3xl p-6 flex flex-col items-center gap-4 w-full max-w-md">
-                        <div class="flex items-end gap-2 h-16">
-                            <div class="w-3 bg-yellow-400 rounded-full eq-bar" style="animation-delay:0s"></div>
-                            <div class="w-3 bg-pink-400 rounded-full eq-bar" style="animation-delay:0.15s"></div>
-                            <div class="w-3 bg-cyan-400 rounded-full eq-bar" style="animation-delay:0.3s"></div>
-                            <div class="w-3 bg-green-400 rounded-full eq-bar" style="animation-delay:0.1s"></div>
-                            <div class="w-3 bg-yellow-400 rounded-full eq-bar" style="animation-delay:0.25s"></div>
-                        </div>
-                        <div class="font-bold text-yellow-300">🎵 Blind Test en cours...</div>
-                        ${isDemo ? '' : `<audio id="host-audio-el" src="${q.audio}" autoplay controls class="w-full"></audio>`}
-                    </div>`;
-                if (isDemo) {
-                    SoundEngine.startDemoBlindTest();
-                } else {
-                    const aEl = document.getElementById('host-audio-el');
-                    if (aEl) {
-                        aEl.muted = SoundEngine.muted;
-                        aEl.onerror = () => SoundEngine.startDemoBlindTest();
-                    }
-                }
-            } else if (q.video) {
-                container.innerHTML = `<video src="${q.video}" autoplay controls class="max-h-[300px] rounded-2xl shadow-2xl"></video>`;
-            } else if (q.youtube) {
-                const ytId = extractYouTubeId(q.youtube);
-                if (ytId) {
-                    const start = q.start ? `&start=${q.start}` : '';
-                    const end = q.end ? `&end=${q.end}` : '';
-                    container.innerHTML = `<iframe class="w-full max-w-lg aspect-video rounded-2xl shadow-2xl" src="https://www.youtube.com/embed/${ytId}?autoplay=1${start}${end}" frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
-                }
-            }
-        }
-
-        async function revealResults() {
-            clearInterval(HostState.timerInterval);
-            SoundEngine.stopMusic();
-            SoundEngine.playReveal();
-
-            const q = HostState.questions[HostState.qIndex];
-            const qAnswers = HostState.answers.filter(a => a.qIndex === HostState.qIndex);
-            const totalTimeMs = (q.time || 20) * 1000;
-            const multiplier = q.type === 'poll' ? 0 : (q.pointsMultiplier ?? 1);
-
-            // Calcul des scores et mise à jour des joueurs dans Firestore
-            const updates = HostState.players.map(async (p) => {
-                const ans = qAnswers.find(a => a.playerId === p.id);
-                let isCorrect = false;
-                let pointsEarned = 0;
-                let streakBonus = 0;
-                let newStreak = p.streak || 0;
-                let newCorrectCount = p.correctCount || 0;
-                let newBestStreak = p.bestStreak || 0;
-
-                if (q.type === 'poll') {
-                    isCorrect = null; // Neutre
-                } else if (ans) {
-                    if (q.type === 'mcq' || q.type === 'tf') {
-                        isCorrect = Number(ans.value) === Number(q.correctIndex);
-                    } else if (q.type === 'short_answer') {
-                        const normUser = normalizeText(ans.value);
-                        isCorrect = (q.acceptedAnswers || []).some(acc => normalizeText(acc) === normUser);
-                    } else if (q.type === 'slider') {
-                        const diff = Math.abs(Number(ans.value) - Number(q.correctValue));
-                        isCorrect = diff <= (q.margin || 0);
-                    }
-
-                    if (isCorrect) {
-                        newStreak++;
-                        newCorrectCount++;
-                        if (newStreak > newBestStreak) newBestStreak = newStreak;
-                        const elapsed = Math.max(0, (ans.submittedAt || Date.now()) - HostState.questionStartedAt);
-                        const speedRatio = Math.max(0, 1 - (elapsed / totalTimeMs));
-                        const basePts = Math.round((500 + 500 * speedRatio) * multiplier);
-                        streakBonus = newStreak >= 2 ? Math.min(500, (newStreak - 1) * 100) : 0;
-                        pointsEarned = basePts + streakBonus;
-                    } else {
-                        newStreak = 0;
-                    }
-                } else {
-                    newStreak = 0;
-                }
-
-                await updateDoc(playerDocRef(HostState.pin, p.id), {
-                    score: (p.score || 0) + pointsEarned,
-                    streak: newStreak,
-                    bestStreak: newBestStreak,
-                    correctCount: newCorrectCount,
-                    lastResult: {
-                        qIndex: HostState.qIndex,
-                        isCorrect,
-                        pointsEarned,
-                        streakBonus,
-                        streak: newStreak
-                    }
-                });
-            });
-
-            await Promise.all(updates);
-
-            await updateDoc(roomDocRef(HostState.pin), {
-                status: 'reveal'
-            });
-
-            // Affichage de l'écran de révélation Hôte
-            showHostSubView('host-reveal');
-            document.getElementById('hr-title').textContent = q.title;
-            const viz = document.getElementById('hr-viz-container');
-            const optGrid = document.getElementById('hr-options-grid');
-            viz.innerHTML = '';
-            optGrid.innerHTML = '';
-
-            if (q.type === 'mcq' || q.type === 'tf' || q.type === 'poll') {
-                const counts = q.options.map((_, i) => qAnswers.filter(a => Number(a.value) === i).length);
-                const maxCount = Math.max(1, ...counts);
-
-                const chart = document.createElement('div');
-                chart.className = 'flex items-end justify-center gap-4 sm:gap-8 h-52 w-full max-w-2xl px-4';
-                counts.forEach((c, i) => {
-                    const pct = Math.round((c / maxCount) * 100);
-                    const isRight = q.type !== 'poll' && i === q.correctIndex;
-                    const col = document.createElement('div');
-                    col.className = 'flex-1 flex flex-col items-center h-full justify-end';
-                    col.innerHTML = `
-                        <div class="font-display font-bold text-xl mb-1">${c} ${isRight ? '✅' : ''}</div>
-                        <div class="w-full ${SHAPES[i % 4].color} rounded-t-xl bar-animate ${isRight ? 'ring-4 ring-white shadow-xl' : 'opacity-75'}" style="height: ${Math.max(8, pct)}%"></div>
-                    `;
-                    chart.appendChild(col);
-                });
-                viz.appendChild(chart);
-
-                q.options.forEach((opt, i) => {
-                    const isRight = q.type !== 'poll' && i === q.correctIndex;
-                    const div = document.createElement('div');
-                    div.className = `btn-ans-${i % 4} rounded-2xl p-4 flex items-center justify-between text-white font-bold text-lg ${q.type !== 'poll' && !isRight ? 'opacity-40' : 'ring-4 ring-white'}`;
-                    div.innerHTML = `<div class="flex items-center gap-3">${SHAPES[i % 4].svg}<span>${opt}</span></div><span>${isRight ? '✅' : ''}</span>`;
-                    optGrid.appendChild(div);
-                });
-            } else if (q.type === 'short_answer') {
-                const rightCount = qAnswers.filter(a => (q.acceptedAnswers || []).some(acc => normalizeText(acc) === normalizeText(a.value))).length;
-                viz.innerHTML = `
-                    <div class="text-center">
-                        <div class="text-sm uppercase tracking-wider text-purple-200 mb-2">Réponses acceptées</div>
-                        <div class="flex flex-wrap justify-center gap-2 mb-6">
-                            ${(q.acceptedAnswers || []).map(a => `<span class="bg-green-500 text-white px-5 py-2 rounded-2xl font-display font-bold text-2xl shadow-lg">✅ ${a}</span>`).join('')}
-                        </div>
-                        <div class="text-xl font-bold text-yellow-300">${rightCount} bonne(s) réponse(s) sur ${qAnswers.length}</div>
-                    </div>`;
-            } else if (q.type === 'slider') {
-                const min = q.min ?? 0, max = q.max ?? 100, val = q.correctValue, margin = q.margin || 0;
-                const valPct = ((val - min) / (max - min)) * 100;
-                const marginStart = Math.max(0, ((val - margin - min) / (max - min)) * 100);
-                const marginWidth = Math.min(100 - marginStart, ((margin * 2) / (max - min)) * 100);
-
-                const dotsHtml = qAnswers.map(a => {
-                    const p = Math.max(0, Math.min(100, ((Number(a.value) - min) / (max - min)) * 100));
-                    return `<div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-white border-2 border-purple-900 shadow" style="left:${p}%" title="${a.value}"></div>`;
-                }).join('');
-
-                viz.innerHTML = `
-                    <div class="w-full max-w-2xl text-center">
-                        <div class="text-4xl font-display font-bold text-green-400 mb-2">Réponse exacte : ${val}</div>
-                        <div class="text-sm text-purple-200 mb-8">Marge tolérée : ± ${margin} (${val - margin} à ${val + margin})</div>
-                        <div class="relative h-8 bg-white/20 rounded-full">
-                            <div class="absolute top-0 bottom-0 bg-green-400/50 rounded-full" style="left:${marginStart}%; width:${marginWidth}%"></div>
-                            <div class="absolute -top-2 -bottom-2 w-1.5 bg-green-400 rounded-full -translate-x-1/2" style="left:${valPct}%"></div>
-                            ${dotsHtml}
-                        </div>
-                        <div class="flex justify-between text-xs font-bold text-purple-200 mt-2">
-                            <span>${min}</span><span>${max}</span>
-                        </div>
-                    </div>`;
-            }
-        }
-
-        async function showLeaderboardOrNext() {
-            const isLast = HostState.qIndex >= HostState.questions.length - 1;
-            if (isLast) {
-                await showFinalPodium();
-                return;
-            }
-            const q = HostState.questions[HostState.qIndex];
-            if (q.type === 'slide' || q.type === 'poll') {
-                await launchQuestion(HostState.qIndex + 1);
-                return;
-            }
-
-            await updateDoc(roomDocRef(HostState.pin), { status: 'leaderboard' });
-            showHostSubView('host-leaderboard');
-
-            const sorted = [...HostState.players].sort((a, b) => (b.score || 0) - (a.score || 0)).slice(0, 5);
-            const list = document.getElementById('hl-list');
-            list.innerHTML = '';
-
-            sorted.forEach((p, idx) => {
-                const row = document.createElement('div');
-                row.className = `bg-white text-purple-950 rounded-2xl px-6 py-4 flex items-center justify-between shadow-xl animate-pop ${idx === 0 ? 'ring-4 ring-yellow-400' : ''}`;
-                row.style.animationDelay = `${idx * 0.08}s`;
-                row.innerHTML = `
-                    <div class="flex items-center gap-4">
-                        <span class="font-display font-bold text-2xl w-8 text-purple-600">#${idx + 1}</span>
-                        <span class="text-3xl">${p.avatar || '😎'}</span>
-                        <span class="font-bold text-xl">${p.nickname}</span>
-                        ${p.streak >= 2 ? `<span class="bg-orange-500 text-white text-xs font-extrabold px-2.5 py-1 rounded-full">🔥 ${p.streak}</span>` : ''}
-                    </div>
-                    <span class="font-display font-bold text-2xl text-purple-900">${p.score || 0} pts</span>
-                `;
-                list.appendChild(row);
-            });
-        }
-
-        async function showFinalPodium() {
-            await updateDoc(roomDocRef(HostState.pin), { status: 'podium' });
-            showHostSubView('host-podium');
-            SoundEngine.playPodium();
-            launchConfetti();
-
-            const sorted = [...HostState.players].sort((a, b) => (b.score || 0) - (a.score || 0));
-            const top3 = [sorted[1], sorted[0], sorted[2]]; // Ordre visuel : 2e, 1er, 3e
-            const heights = ['h-48', 'h-64', 'h-36'];
-            const medals = ['🥈', '🥇', '🥉'];
-            const colors = ['from-slate-300 to-slate-400', 'from-yellow-300 to-amber-500', 'from-amber-600 to-orange-700'];
-            const anims = ['podium-2', 'podium-1', 'podium-3'];
-
-            const stage = document.getElementById('podium-stage');
-            stage.innerHTML = '';
-
-            top3.forEach((p, i) => {
-                const col = document.createElement('div');
-                col.className = `flex-1 max-w-[200px] flex flex-col items-center justify-end ${anims[i]}`;
-                if (!p) {
-                    col.innerHTML = `<div class="w-full ${heights[i]} bg-white/10 rounded-t-3xl"></div>`;
-                } else {
-                    col.innerHTML = `
-                        <div class="text-5xl mb-1">${p.avatar || '😎'}</div>
-                        <div class="font-bold text-lg sm:text-xl truncate max-w-full px-1">${p.nickname}</div>
-                        <div class="text-yellow-300 font-display font-bold text-sm mb-2">${p.score || 0} pts</div>
-                        <div class="w-full ${heights[i]} bg-gradient-to-b ${colors[i]} rounded-t-3xl shadow-2xl flex items-start justify-center pt-4 text-5xl">
-                            ${medals[i]}
-                        </div>
-                    `;
-                }
-                stage.appendChild(col);
-            });
-        }
-
-        function exportCSV() {
-            const sorted = [...HostState.players].sort((a, b) => (b.score || 0) - (a.score || 0));
-            const rows = [['Rang', 'Avatar', 'Pseudo', 'Score', 'Bonnes réponses', 'Meilleure série']];
-            sorted.forEach((p, idx) => {
-                rows.push([
-                    idx + 1,
-                    p.avatar || '',
-                    `"${String(p.nickname || '').replace(/"/g, '""')}"`,
-                    p.score || 0,
-                    p.correctCount || 0,
-                    p.bestStreak || 0
-                ]);
-            });
-            const csvContent = '\uFEFF' + rows.map(r => r.join(';')).join('\n');
-            const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            a.href = url;
-            a.download = `resultats-simili-kahoot-${HostState.pin}.csv`;
-            a.click();
-            URL.revokeObjectURL(url);
-            showToast("Fichier CSV exporté !", "success");
-        }
-
-        function openJsonEditorModal() {
-            const html = `
-                <p class="text-xs text-gray-500 mb-2">Modifiez les questions ci-dessous au format JSON (types : <code>slide</code>, <code>mcq</code>, <code>tf</code>, <code>short_answer</code>, <code>slider</code>, <code>poll</code>).</p>
-                <textarea id="json-editor-area" class="w-full h-80 font-mono text-xs bg-gray-900 text-green-300 p-4 rounded-xl focus:outline-none">${JSON.stringify(currentQuiz, null, 2)}</textarea>
-            `;
-            openModal("Éditeur du Quiz (JSON)", html, [
-                {
-                    label: "Réinitialiser Démo",
-                    className: "px-4 py-2 rounded-xl font-bold bg-gray-200 text-gray-800 hover:bg-gray-300",
-                    onClick: () => {
-                        currentQuiz = JSON.parse(JSON.stringify(DEFAULT_QUIZ));
-                        document.getElementById('quiz-count-badge').textContent = currentQuiz.length;
-                        showToast("Quiz de démonstration restauré.", "info");
-                    }
-                },
-                { label: "Annuler" },
-                {
-                    label: "Enregistrer",
-                    className: "px-5 py-2 rounded-xl font-bold bg-purple-700 text-white hover:bg-purple-800",
-                    close: false,
-                    onClick: () => {
-                        try {
-                            const parsed = JSON.parse(document.getElementById('json-editor-area').value);
-                            if (!Array.isArray(parsed) || parsed.length === 0) throw new Error("Le JSON doit être un tableau non vide.");
-                            currentQuiz = parsed;
-                            document.getElementById('quiz-count-badge').textContent = currentQuiz.length;
-                            closeModal();
-                            showToast(`Quiz mis à jour (${currentQuiz.length} écrans) !`, "success");
-                        } catch (e) {
-                            showToast("Erreur JSON : " + e.message, "error");
-                        }
-                    }
-                }
-            ]);
-        }
-
         // =====================================================================
-        // 6. LOGIQUE JOUEUR (SMARTPHONE)
+        // 4. CONFETTIS POUR LE PODIUM
         // =====================================================================
-        const PlayerState = {
-            pin: null,
-            playerId: null,
-            nickname: '',
-            avatar: AVATARS[0],
-            hasAnsweredQ: -1,
-            allPlayers: [],
-            unsubRoom: null,
-            unsubSelf: null,
-            unsubAllPlayers: null
-        };
-
-        function initAvatarGrid() {
-            const grid = document.getElementById('avatar-grid');
-            grid.innerHTML = '';
-            AVATARS.forEach((emo, idx) => {
-                const btn = document.createElement('button');
-                btn.type = 'button';
-                btn.className = `text-2xl p-2 rounded-xl border-2 transition ${idx === 0 ? 'border-purple-600 bg-purple-100 scale-105' : 'border-transparent bg-gray-100 hover:bg-purple-50'}`;
-                btn.textContent = emo;
-                btn.onclick = () => {
-                    PlayerState.avatar = emo;
-                    Array.from(grid.children).forEach(c => c.className = 'text-2xl p-2 rounded-xl border-2 border-transparent bg-gray-100 hover:bg-purple-50 transition');
-                    btn.className = 'text-2xl p-2 rounded-xl border-2 border-purple-600 bg-purple-100 scale-105 transition';
-                };
-                grid.appendChild(btn);
-            });
-        }
-
-        function generateRandomNickname() {
-            const adj = ADJ_FR[Math.floor(Math.random() * ADJ_FR.length)];
-            const noun = NOUN_FR[Math.floor(Math.random() * NOUN_FR.length)];
-            document.getElementById('input-nickname').value = `${noun} ${adj}`;
-        }
-
-        function savePlayerSession() {
-            try {
-                localStorage.setItem('simili_kahoot_session', JSON.stringify({
-                    pin: PlayerState.pin,
-                    playerId: PlayerState.playerId,
-                    nickname: PlayerState.nickname,
-                    avatar: PlayerState.avatar
-                }));
-            } catch (e) {}
-        }
-
-        function clearPlayerSession() {
-            try { localStorage.removeItem('simili_kahoot_session'); } catch (e) {}
-        }
-
-        async function joinRoom(pin, nickname, avatar, existingPlayerId = null) {
-            if (!currentUser) {
-                showToast("Connexion Firebase en cours, réessayez.", "error");
-                return;
-            }
-            const cleanPin = String(pin || '').trim();
-            const cleanName = String(nickname || '').trim();
-            if (cleanPin.length !== 6) {
-                showToast("Veuillez saisir un code PIN à 6 chiffres.", "error");
-                return;
-            }
-            if (!cleanName) {
-                showToast("Veuillez choisir un pseudo.", "error");
-                return;
-            }
-
-            try {
-                const rSnap = await getDoc(roomDocRef(cleanPin));
-                if (!rSnap.exists()) {
-                    showToast("Aucune partie trouvée avec ce code PIN.", "error");
-                    clearPlayerSession();
-                    return;
-                }
-
-                const pid = existingPlayerId || `p_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-                PlayerState.pin = cleanPin;
-                PlayerState.playerId = pid;
-                PlayerState.nickname = cleanName;
-                PlayerState.avatar = avatar || '😎';
-
-                // Créer le joueur s'il n'existe pas encore
-                const pSnap = await getDoc(playerDocRef(cleanPin, pid));
-                if (!pSnap.exists()) {
-                    await setDoc(playerDocRef(cleanPin, pid), {
-                        nickname: cleanName,
-                        avatar: PlayerState.avatar,
-                        score: 0,
-                        streak: 0,
-                        bestStreak: 0,
-                        correctCount: 0,
-                        joinedAt: Date.now()
-                    });
-                }
-
-                savePlayerSession();
-                showView('view-player');
-                document.getElementById('ph-avatar').textContent = PlayerState.avatar;
-                document.getElementById('ph-name').textContent = PlayerState.nickname;
-                document.getElementById('pl-avatar').textContent = PlayerState.avatar;
-                document.getElementById('pl-nickname').textContent = PlayerState.nickname;
-
-                listenAsPlayer(cleanPin, pid);
-            } catch (err) {
-                console.error(err);
-                showToast("Erreur lors de la connexion à la salle.", "error");
-            }
-        }
-
-        function listenAsPlayer(pin, pid) {
-            if (PlayerState.unsubAllPlayers) PlayerState.unsubAllPlayers();
-            PlayerState.unsubAllPlayers = onSnapshot(playersColRef(pin), (snap) => {
-                PlayerState.allPlayers = snap.docs.map(d => ({ id: d.id, ...d.data() }));
-                const me = PlayerState.allPlayers.find(p => p.id === pid);
-                if (!me) {
-                    // Expulsé par l'hôte
-                    clearPlayerSession();
-                    showPlayerSubView('player-kicked');
-                    return;
-                }
-                document.getElementById('ph-score').textContent = `${me.score || 0} pts`;
-                const streakEl = document.getElementById('ph-streak');
-                if (me.streak >= 2) {
-                    streakEl.textContent = `🔥 ${me.streak}`;
-                    streakEl.classList.remove('hidden');
-                } else {
-                    streakEl.classList.add('hidden');
-                }
-            }, (err) => console.error(err));
-
-            if (PlayerState.unsubRoom) PlayerState.unsubRoom();
-            PlayerState.unsubRoom = onSnapshot(roomDocRef(pin), (snap) => {
-                if (!snap.exists()) return;
-                const room = snap.data();
-                const me = PlayerState.allPlayers.find(p => p.id === pid);
-                if (!me && room.status !== 'lobby') return;
-
-                if (room.status === 'lobby') {
-                    showPlayerSubView('player-lobby');
-                } else if (room.status === 'question') {
-                    if (PlayerState.hasAnsweredQ === room.currentQuestionIndex) {
-                        showPlayerSubView('player-answered');
-                    } else {
-                        renderPlayerQuestion(room.currentQuestion, room.currentQuestionIndex, room.showOnPhone);
-                    }
-                } else if (room.status === 'reveal') {
-                    renderPlayerFeedback(room.currentQuestionIndex);
-                } else if (room.status === 'leaderboard') {
-                    renderPlayerFeedback(room.currentQuestionIndex);
-                } else if (room.status === 'podium') {
-                    renderPlayerEnd();
-                }
-            }, (err) => console.error(err));
-        }
-
-        function renderPlayerQuestion(q, qIdx, showOnPhone) {
-            showPlayerSubView('player-question');
-            const textBox = document.getElementById('pq-text-box');
-            const iface = document.getElementById('pq-interface');
-            iface.innerHTML = '';
-
-            if (q.type === 'slide') {
-                textBox.classList.add('hidden');
-                iface.innerHTML = `
-                    <div class="bg-white/15 backdrop-blur-md border border-white/25 rounded-3xl p-8 text-center animate-pop">
-                        <div class="text-6xl mb-4">👀</div>
-                        <h3 class="text-2xl font-display font-bold text-yellow-300 mb-2">Regardez l'écran principal</h3>
-                        <p class="text-purple-200 text-sm">Diapositive d'information en cours...</p>
-                    </div>`;
-                return;
-            }
-
-            if (showOnPhone) {
-                textBox.classList.remove('hidden');
-                document.getElementById('pq-title').textContent = q.title;
-                document.getElementById('pq-badge').textContent = q.pointsMultiplier === 2 ? '🔥 POINTS DOUBLES' : q.type === 'poll' ? '📊 SONDAGE' : '';
-            } else {
-                textBox.classList.add('hidden');
-            }
-
-            if (q.type === 'mcq' || q.type === 'tf' || q.type === 'poll') {
-                const grid = document.createElement('div');
-                grid.className = `grid ${q.options.length === 2 ? 'grid-cols-1 gap-4' : 'grid-cols-2 gap-3'} flex-1`;
-                q.options.forEach((opt, i) => {
-                    const btn = document.createElement('button');
-                    btn.className = `btn-ans-${i % 4} rounded-2xl p-4 flex flex-col items-center justify-center gap-2 text-white font-bold shadow-xl min-h-[110px] transition`;
-                    btn.innerHTML = `${SHAPES[i % 4].svg}${showOnPhone ? `<span class="text-sm sm:text-base text-center leading-tight">${opt}</span>` : ''}`;
-                    btn.onclick = () => submitPlayerAnswer(qIdx, i);
-                    grid.appendChild(btn);
-                });
-                iface.appendChild(grid);
-            } else if (q.type === 'short_answer') {
-                iface.innerHTML = `
-                    <div class="bg-white text-purple-950 rounded-3xl p-6 shadow-2xl space-y-4 animate-pop">
-                        <input type="text" id="pq-short-input" placeholder="Tapez votre réponse ici..." autocomplete="off"
-                            class="w-full text-xl font-bold py-4 px-4 rounded-2xl border-2 border-purple-200 focus:border-purple-600 focus:outline-none">
-                        <button id="pq-short-submit" class="w-full bg-purple-700 hover:bg-purple-800 text-white font-display font-bold text-xl py-4 rounded-2xl shadow-lg">
-                            Envoyer 🚀
-                        </button>
-                    </div>`;
-                document.getElementById('pq-short-submit').onclick = () => {
-                    const val = document.getElementById('pq-short-input').value.trim();
-                    if (!val) { showToast("Écrivez une réponse avant d'envoyer !", "error"); return; }
-                    submitPlayerAnswer(qIdx, val);
-                };
-            } else if (q.type === 'slider') {
-                const mid = Math.round(((q.min ?? 0) + (q.max ?? 100)) / 2);
-                iface.innerHTML = `
-                    <div class="bg-white/15 backdrop-blur-md border border-white/25 rounded-3xl p-6 text-center space-y-6 animate-pop">
-                        <div id="pq-slider-val" class="text-6xl font-display font-bold text-yellow-300">${mid}</div>
-                        <input type="range" id="pq-slider-input" min="${q.min ?? 0}" max="${q.max ?? 100}" step="${q.step ?? 1}" value="${mid}" class="w-full kahoot-slider">
-                        <div class="flex justify-between text-xs font-bold text-purple-200">
-                            <span>${q.min ?? 0}</span><span>${q.max ?? 100}</span>
-                        </div>
-                        <button id="pq-slider-submit" class="w-full bg-yellow-400 hover:bg-yellow-300 text-purple-950 font-display font-bold text-xl py-4 rounded-2xl shadow-xl">
-                            Valider mon estimation ✅
-                        </button>
-                    </div>`;
-                const slider = document.getElementById('pq-slider-input');
-                slider.oninput = () => { document.getElementById('pq-slider-val').textContent = slider.value; };
-                document.getElementById('pq-slider-submit').onclick = () => submitPlayerAnswer(qIdx, Number(slider.value));
-            }
-        }
-
-        async function submitPlayerAnswer(qIdx, value) {
-            if (PlayerState.hasAnsweredQ === qIdx) return;
-            PlayerState.hasAnsweredQ = qIdx;
-            showPlayerSubView('player-answered');
-
-            try {
-                await setDoc(answerDocRef(PlayerState.pin, qIdx, PlayerState.playerId), {
-                    qIndex: qIdx,
-                    playerId: PlayerState.playerId,
-                    value,
-                    submittedAt: Date.now()
-                });
-            } catch (err) {
-                console.error(err);
-                showToast("Erreur d'envoi de la réponse.", "error");
-            }
-        }
-
-        function getPlayerRank(pid) {
-            const sorted = [...PlayerState.allPlayers].sort((a, b) => (b.score || 0) - (a.score || 0));
-            return sorted.findIndex(p => p.id === pid) + 1;
-        }
-
-        function renderPlayerFeedback(qIdx) {
-            const me = PlayerState.allPlayers.find(p => p.id === PlayerState.playerId);
-            if (!me) return;
-
-            const screen = document.getElementById('player-feedback');
-            showPlayerSubView('player-feedback');
-
-            const res = me.lastResult;
-            const rank = getPlayerRank(me.id);
-
-            screen.classList.remove('bg-emerald-600', 'bg-red-600', 'bg-blue-600');
-            const streakBox = document.getElementById('pf-streak-box');
-            streakBox.classList.add('hidden');
-
-            if (res && res.qIndex === qIdx) {
-                if (res.isCorrect === null) {
-                    screen.classList.add('bg-blue-600');
-                    document.getElementById('pf-icon').textContent = '📊';
-                    document.getElementById('pf-title').textContent = 'Vote enregistré !';
-                    document.getElementById('pf-points').textContent = 'Sondage (0 pt)';
-                } else if (res.isCorrect) {
-                    screen.classList.add('bg-emerald-600');
-                    document.getElementById('pf-icon').textContent = '🎉';
-                    document.getElementById('pf-title').textContent = 'Bonne réponse !';
-                    document.getElementById('pf-points').textContent = `+ ${res.pointsEarned} pts`;
-                    if (res.streak >= 2) {
-                        streakBox.classList.remove('hidden');
-                        document.getElementById('pf-streak-val').textContent = res.streak;
-                        document.getElementById('pf-streak-bonus').textContent = res.streakBonus;
-                    }
-                } else {
-                    screen.classList.add('bg-red-600');
-                    document.getElementById('pf-icon').textContent = '😅';
-                    document.getElementById('pf-title').textContent = 'Mauvaise réponse';
-                    document.getElementById('pf-points').textContent = '+ 0 pt';
-                }
-            } else {
-                screen.classList.add('bg-red-600');
-                document.getElementById('pf-icon').textContent = '⏰';
-                document.getElementById('pf-title').textContent = 'Temps écoulé !';
-                document.getElementById('pf-points').textContent = '+ 0 pt';
-            }
-
-            document.getElementById('pf-rank').textContent = formatRank(rank);
-            document.getElementById('pf-total').textContent = `Score total : ${me.score || 0} pts`;
-        }
-
-        function renderPlayerEnd() {
-            const me = PlayerState.allPlayers.find(p => p.id === PlayerState.playerId);
-            if (!me) return;
-            const rank = getPlayerRank(me.id);
-            showPlayerSubView('player-end');
-            document.getElementById('pe-medal').textContent = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : '🎉';
-            document.getElementById('pe-rank').textContent = formatRank(rank);
-            document.getElementById('pe-score').textContent = `${me.score || 0} pts`;
-            clearPlayerSession();
-        }
-
-        // =====================================================================
-        // 7. CONFETTIS PODIUM
-        // =====================================================================
-        function launchConfetti() {
-            const canvas = document.getElementById('confetti-canvas');
+        let confettiAnim = null;
+        function startConfetti() {
+            const canvas = $('confetti-canvas');
             canvas.classList.remove('hidden');
             const ctx = canvas.getContext('2d');
             canvas.width = window.innerWidth;
             canvas.height = window.innerHeight;
-
-            const colors = ['#facc15', '#e21b3c', '#1368ce', '#26890c', '#ffffff', '#f472b6'];
             const pieces = Array.from({ length: 120 }, () => ({
                 x: Math.random() * canvas.width,
                 y: Math.random() * -canvas.height,
                 w: 8 + Math.random() * 8,
                 h: 6 + Math.random() * 6,
-                c: colors[Math.floor(Math.random() * colors.length)],
+                color: ['#facc15', '#e21b3c', '#1368ce', '#26890c', '#ffffff', '#f97316'][Math.floor(Math.random() * 6)],
                 vy: 2 + Math.random() * 4,
                 vx: (Math.random() - 0.5) * 2,
-                rot: Math.random() * 360
+                rot: Math.random() * 360,
+                vrot: (Math.random() - 0.5) * 8
             }));
 
-            let frames = 0;
             function draw() {
                 ctx.clearRect(0, 0, canvas.width, canvas.height);
                 pieces.forEach(p => {
                     p.y += p.vy;
                     p.x += p.vx;
-                    p.rot += 4;
+                    p.rot += p.vrot;
+                    if (p.y > canvas.height) {
+                        p.y = -20;
+                        p.x = Math.random() * canvas.width;
+                    }
                     ctx.save();
                     ctx.translate(p.x, p.y);
                     ctx.rotate(p.rot * Math.PI / 180);
-                    ctx.fillStyle = p.c;
+                    ctx.fillStyle = p.color;
                     ctx.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
                     ctx.restore();
                 });
-                frames++;
-                if (frames < 220) requestAnimationFrame(draw);
-                else canvas.classList.add('hidden');
+                confettiAnim = requestAnimationFrame(draw);
             }
             draw();
         }
 
-        // =====================================================================
-        // 8. ÉVÉNEMENTS & INITIALISATION
-        // =====================================================================
-        document.getElementById('btn-goto-host').onclick = () => createHostRoom();
-        document.getElementById('btn-goto-player').onclick = () => { showView('view-player'); showPlayerSubView('player-join'); };
-        document.getElementById('btn-player-back').onclick = () => showView('view-home');
-        document.getElementById('btn-host-home').onclick = () => { SoundEngine.stopMusic(); clearInterval(HostState.timerInterval); showView('view-home'); };
-        document.getElementById('btn-toggle-mute').onclick = () => SoundEngine.toggleMute();
-        document.getElementById('btn-edit-json').onclick = () => openJsonEditorModal();
-        document.getElementById('btn-start-game').onclick = () => startGame();
-        document.getElementById('btn-skip-timer').onclick = () => revealResults();
-        document.getElementById('btn-slide-next').onclick = () => showLeaderboardOrNext();
-        document.getElementById('btn-show-leaderboard').onclick = () => showLeaderboardOrNext();
-        document.getElementById('btn-next-question').onclick = () => launchQuestion(HostState.qIndex + 1);
-        document.getElementById('btn-export-csv').onclick = () => exportCSV();
-        document.getElementById('btn-new-game').onclick = () => createHostRoom();
+        function stopConfetti() {
+            if (confettiAnim) cancelAnimationFrame(confettiAnim);
+            confettiAnim = null;
+            $('confetti-canvas').classList.add('hidden');
+        }
 
-        document.getElementById('btn-random-name').onclick = () => generateRandomNickname();
-        document.getElementById('btn-join-submit').onclick = () => {
-            joinRoom(
-                document.getElementById('input-pin').value,
-                document.getElementById('input-nickname').value,
-                PlayerState.avatar
-            );
+        // =====================================================================
+        // 5. NAVIGATION ENTRE VUES
+        // =====================================================================
+        function showMainView(viewId) {
+            ['view-home', 'view-host', 'view-player'].forEach(id => {
+                $(id).classList.toggle('hidden', id !== viewId);
+            });
+        }
+
+        function showHostSubView(subId) {
+            ['host-lobby', 'host-question', 'host-reveal', 'host-leaderboard', 'host-podium'].forEach(id => {
+                $(id).classList.toggle('hidden', id !== subId);
+            });
+        }
+
+        function showPlayerSubView(subId) {
+            ['player-join', 'player-lobby', 'player-kicked', 'player-question', 'player-answered', 'player-feedback', 'player-end'].forEach(id => {
+                $(id).classList.toggle('hidden', id !== subId);
+            });
+        }
+
+        // =====================================================================
+        // 6. LOGIQUE CÔTÉ HÔTE (PC / PROJECTEUR) — PEERJS SERVERLESS
+        // =====================================================================
+        const Host = {
+            peer: null,
+            pin: null,
+            quiz: JSON.parse(JSON.stringify(DEFAULT_QUIZ)),
+            activeQuiz: [],
+            phase: 'lobby', // lobby | question | reveal | leaderboard | podium
+            currentIndex: 0,
+            questionStartTime: 0,
+            timerInterval: null,
+            timeRemaining: 0,
+            currentDuration: 20,
+            players: new Map(),      // playerId -> { id, name, avatar, score, streak, connected, lastResult }
+            connections: new Map(),  // playerId -> DataConnection
+            answers: new Map(),      // playerId -> { value, timeMs }
+            settings: {
+                showOnPhone: true,
+                shuffleQuestions: false,
+                shuffleAnswers: false,
+                timeOverride: 0
+            },
+
+            startSession() {
+                this.cleanup();
+                showMainView('view-host');
+                showHostSubView('host-lobby');
+                $('host-header-pin').classList.add('hidden');
+
+                this.pin = generatePin();
+                this.phase = 'lobby';
+                this.players.clear();
+                this.connections.clear();
+                this.answers.clear();
+
+                this.setPeerStatus('connecting', 'Création de la salle...');
+                $('lobby-pin-display').textContent = this.pin;
+                $('header-pin-val').textContent = this.pin;
+                $('quiz-count-badge').textContent = this.quiz.length;
+
+                // URL de connexion avec pré-remplissage du PIN
+                const baseUrl = window.location.origin + window.location.pathname;
+                const joinUrl = `${baseUrl}?pin=${this.pin}`;
+                $('host-join-url').textContent = joinUrl;
+
+                // Génération du QR Code
+                const qrBox = $('qrcode-container');
+                qrBox.innerHTML = '';
+                new QRCode(qrBox, {
+                    text: joinUrl,
+                    width: 170,
+                    height: 170,
+                    colorDark: '#25076b',
+                    colorLight: '#ffffff',
+                    correctLevel: QRCode.CorrectLevel.M
+                });
+
+                this.renderLobbyPlayers();
+
+                // Initialisation PeerJS avec ID mouahoot-XXXXXX
+                try {
+                    this.peer = new Peer(`mouahoot-${this.pin}`, { debug: 1 });
+                } catch (err) {
+                    this.setPeerStatus('error', 'Erreur PeerJS');
+                    showToast('Impossible de démarrer PeerJS : ' + err.message, 'error');
+                    return;
+                }
+
+                this.peer.on('open', () => {
+                    this.setPeerStatus('ready', 'Salle prête (WebRTC)');
+                    showToast(`Salle ouverte ! Code PIN : ${this.pin}`, 'success');
+                    SoundEngine.playMusic('lobby');
+                });
+
+                this.peer.on('connection', (conn) => {
+                    conn.on('data', (data) => this.handlePlayerMessage(conn, data));
+                    conn.on('close', () => this.handlePlayerDisconnect(conn));
+                    conn.on('error', () => this.handlePlayerDisconnect(conn));
+                });
+
+                this.peer.on('error', (err) => {
+                    console.error('Host Peer error:', err);
+                    if (err.type === 'unavailable-id') {
+                        showToast('PIN déjà utilisé, régénération...', 'warning');
+                        this.startSession();
+                    } else {
+                        this.setPeerStatus('error', 'Erreur réseau');
+                        showToast('Erreur de connexion PeerJS : ' + err.type, 'error');
+                    }
+                });
+            },
+
+            setPeerStatus(state, text) {
+                const dot = $('host-peer-dot');
+                const lbl = $('host-peer-text');
+                lbl.textContent = text;
+                dot.className = 'w-2.5 h-2.5 rounded-full ' + (
+                    state === 'ready' ? 'bg-green-400' :
+                    state === 'error' ? 'bg-red-500' : 'bg-yellow-400 animate-pulse'
+                );
+            },
+
+            handlePlayerMessage(conn, msg) {
+                if (!msg || !msg.type) return;
+
+                if (msg.type === 'join') {
+                    const pid = msg.playerId || generatePlayerId();
+                    let player = this.players.get(pid);
+
+                    if (player) {
+                        // Reconnexion automatique d'un joueur existant
+                        player.connected = true;
+                        if (msg.name) player.name = msg.name;
+                        if (msg.avatar) player.avatar = msg.avatar;
+                        this.connections.set(pid, conn);
+                        conn._playerId = pid;
+                        showToast(`${player.avatar} ${player.name} s'est reconnecté !`, 'info');
+                    } else {
+                        // Nouveau joueur
+                        player = {
+                            id: pid,
+                            name: (msg.name || 'Joueur').substring(0, 18),
+                            avatar: msg.avatar || '😎',
+                            score: 0,
+                            streak: 0,
+                            connected: true,
+                            lastResult: null
+                        };
+                        this.players.set(pid, player);
+                        this.connections.set(pid, conn);
+                        conn._playerId = pid;
+                        SoundEngine.playTone(660, 0.08, 'sine', 0.06);
+                    }
+
+                    // Confirmer la connexion et synchroniser l'état actuel
+                    this.sendToPlayer(pid, {
+                        type: 'joined',
+                        playerId: pid,
+                        score: player.score,
+                        streak: player.streak,
+                        phase: this.phase
+                    });
+                    this.syncPlayerState(pid);
+                    this.renderLobbyPlayers();
+                }
+
+                if (msg.type === 'answer') {
+                    if (this.phase !== 'question') return;
+                    const pid = conn._playerId || msg.playerId;
+                    if (!pid || !this.players.has(pid)) return;
+                    if (this.answers.has(pid)) return; // Anti double-clic
+
+                    const elapsed = Date.now() - this.questionStartTime;
+                    this.answers.set(pid, { value: msg.value, timeMs: elapsed });
+                    $('hq-answer-count').textContent = this.answers.size;
+                    SoundEngine.playTone(520, 0.06, 'sine', 0.05);
+
+                    // Passage automatique si tous les joueurs connectés ont répondu
+                    const activeCount = Array.from(this.players.values()).filter(p => p.connected).length;
+                    if (activeCount > 0 && this.answers.size >= activeCount) {
+                        setTimeout(() => {
+                            if (this.phase === 'question') this.revealResults();
+                        }, 400);
+                    }
+                }
+            },
+
+            handlePlayerDisconnect(conn) {
+                const pid = conn._playerId;
+                if (pid && this.players.has(pid)) {
+                    const p = this.players.get(pid);
+                    p.connected = false;
+                    this.renderLobbyPlayers();
+                }
+            },
+
+            kickPlayer(pid) {
+                const p = this.players.get(pid);
+                if (!p) return;
+                this.sendToPlayer(pid, { type: 'kicked' });
+                const conn = this.connections.get(pid);
+                if (conn) setTimeout(() => conn.close(), 150);
+                this.connections.delete(pid);
+                this.players.delete(pid);
+                this.answers.delete(pid);
+                this.renderLobbyPlayers();
+                showToast(`${p.name} a été expulsé.`, 'warning');
+            },
+
+            sendToPlayer(pid, payload) {
+                const conn = this.connections.get(pid);
+                if (conn && conn.open) {
+                    try { conn.send(payload); } catch (e) {}
+                }
+            },
+
+            broadcast(payload) {
+                this.players.forEach((_, pid) => this.sendToPlayer(pid, payload));
+            },
+
+            syncPlayerState(pid) {
+                const player = this.players.get(pid);
+                if (!player) return;
+                if (this.phase === 'lobby') {
+                    this.sendToPlayer(pid, { type: 'state', phase: 'lobby', score: player.score, streak: player.streak });
+                } else if (this.phase === 'question') {
+                    const q = this.activeQuiz[this.currentIndex];
+                    const alreadyAnswered = this.answers.has(pid);
+                    this.sendToPlayer(pid, {
+                        type: 'state',
+                        phase: alreadyAnswered ? 'answered' : 'question',
+                        question: this.sanitizeQuestionForPlayer(q),
+                        showOnPhone: this.settings.showOnPhone,
+                        score: player.score,
+                        streak: player.streak
+                    });
+                } else if (this.phase === 'reveal' || this.phase === 'leaderboard') {
+                    this.sendToPlayer(pid, {
+                        type: 'feedback',
+                        result: player.lastResult || { isPoll: true, correct: false, pointsEarned: 0, streakBonus: 0 },
+                        score: player.score,
+                        streak: player.streak,
+                        rank: this.getPlayerRank(pid)
+                    });
+                } else if (this.phase === 'podium') {
+                    this.sendToPlayer(pid, {
+                        type: 'podium',
+                        score: player.score,
+                        rank: this.getPlayerRank(pid)
+                    });
+                }
+            },
+
+            renderLobbyPlayers() {
+                const grid = $('lobby-players-grid');
+                const list = Array.from(this.players.values());
+                $('lobby-player-count').textContent = list.length;
+
+                if (list.length === 0) {
+                    grid.innerHTML = `
+                        <div class="w-full h-full flex flex-col items-center justify-center text-purple-200/70 py-12">
+                            <div class="text-4xl mb-2 animate-bounce">⏳</div>
+                            <p>En attente des joueurs...</p>
+                        </div>`;
+                    return;
+                }
+
+                grid.innerHTML = '';
+                list.forEach(p => {
+                    const pill = document.createElement('button');
+                    pill.className = `flex items-center gap-2 px-4 py-2.5 rounded-2xl font-bold shadow-lg transition transform hover:scale-105 hover:bg-red-500 hover:text-white group animate-pop ${p.connected ? 'bg-white text-purple-950' : 'bg-white/40 text-purple-950/70'}`;
+                    pill.title = 'Cliquez pour expulser ce joueur';
+                    pill.innerHTML = `
+                        <span class="text-2xl">${p.avatar}</span>
+                        <span>${this.escapeHtml(p.name)}</span>
+                        <span class="hidden group-hover:inline text-xs ml-1">✕</span>
+                    `;
+                    pill.onclick = () => this.kickPlayer(p.id);
+                    grid.appendChild(pill);
+                });
+            },
+
+            escapeHtml(str) {
+                const div = document.createElement('div');
+                div.textContent = str;
+                return div.innerHTML;
+            },
+
+            startGame() {
+                if (this.quiz.length === 0) {
+                    showToast('Le quiz est vide ! Ajoutez des questions dans le JSON.', 'error');
+                    return;
+                }
+
+                // Lecture des paramètres du lobby
+                this.settings.showOnPhone = $('opt-show-phone').checked;
+                this.settings.shuffleQuestions = $('opt-shuffle-q').checked;
+                this.settings.shuffleAnswers = $('opt-shuffle-a').checked;
+                this.settings.timeOverride = parseInt($('opt-time-override').value, 10) || 0;
+
+                // Préparation du quiz actif (mélange éventuel)
+                let prepared = JSON.parse(JSON.stringify(this.quiz));
+                if (this.settings.shuffleQuestions) {
+                    prepared = shuffleArray(prepared);
+                }
+                if (this.settings.shuffleAnswers) {
+                    prepared.forEach(q => {
+                        if ((q.type === 'qcm' || q.type === 'poll') && Array.isArray(q.options)) {
+                            const indexed = q.options.map((text, idx) => ({ text, isCorrect: idx === q.correct }));
+                            const shuffled = shuffleArray(indexed);
+                            q.options = shuffled.map(x => x.text);
+                            if (q.type === 'qcm') {
+                                q.correct = shuffled.findIndex(x => x.isCorrect);
+                            }
+                        }
+                    });
+                }
+
+                this.activeQuiz = prepared;
+                this.currentIndex = 0;
+
+                // Réinitialisation des scores
+                this.players.forEach(p => {
+                    p.score = 0;
+                    p.streak = 0;
+                    p.lastResult = null;
+                });
+
+                $('host-header-pin').classList.remove('hidden');
+                this.launchCurrentQuestion();
+            },
+
+            sanitizeQuestionForPlayer(q) {
+                return {
+                    type: q.type,
+                    title: q.title,
+                    options: q.options || [],
+                    pointsMultiplier: q.pointsMultiplier ?? 1,
+                    min: q.min ?? 0,
+                    max: q.max ?? 100,
+                    step: q.step ?? 1
+                };
+            },
+
+            launchCurrentQuestion() {
+                if (this.currentIndex >= this.activeQuiz.length) {
+                    this.showPodium();
+                    return;
+                }
+
+                this.phase = 'question';
+                this.answers.clear();
+                clearInterval(this.timerInterval);
+
+                const q = this.activeQuiz[this.currentIndex];
+                showHostSubView('host-question');
+
+                $('hq-progress').textContent = `${this.currentIndex + 1} / ${this.activeQuiz.length}`;
+                $('hq-title').textContent = q.title;
+                $('hq-answer-count').textContent = '0';
+
+                // Sous-titre (pour les Slides)
+                if (q.subtitle) {
+                    $('hq-subtitle').textContent = q.subtitle;
+                    $('hq-subtitle').classList.remove('hidden');
+                } else {
+                    $('hq-subtitle').classList.add('hidden');
+                }
+
+                // Badge (Points doubles / Sondage / Slide)
+                const badge = $('hq-badge');
+                if (q.type === 'slide') {
+                    badge.textContent = '📄 DIAPOSITIVE';
+                    badge.classList.remove('hidden');
+                } else if (q.type === 'poll' || q.pointsMultiplier === 0) {
+                    badge.textContent = '📊 SONDAGE (0 PT)';
+                    badge.classList.remove('hidden');
+                } else if (q.pointsMultiplier === 2) {
+                    badge.textContent = '⭐ POINTS DOUBLES';
+                    badge.classList.remove('hidden');
+                } else {
+                    badge.classList.add('hidden');
+                }
+
+                // Affichage des médias (écran hôte uniquement)
+                this.renderMedia(q);
+
+                // Cas Diapositive (Slide)
+                if (q.type === 'slide') {
+                    $('hq-timer-box').classList.add('hidden');
+                    $('hq-answers-box').classList.add('hidden');
+                    $('btn-skip-timer').classList.add('hidden');
+                    $('hq-options-grid').innerHTML = '';
+                    $('hq-slide-footer').classList.remove('hidden');
+                    SoundEngine.stopMusic();
+                } else {
+                    $('hq-timer-box').classList.remove('hidden');
+                    $('hq-answers-box').classList.remove('hidden');
+                    $('btn-skip-timer').classList.remove('hidden');
+                    $('hq-slide-footer').classList.add('hidden');
+
+                    // Affichage des propositions
+                    const optGrid = $('hq-options-grid');
+                    optGrid.innerHTML = '';
+                    if (q.type === 'qcm' || q.type === 'tf' || q.type === 'poll') {
+                        (q.options || []).forEach((opt, i) => {
+                            const s = SHAPES[i % 4];
+                            const card = document.createElement('div');
+                            card.className = `btn-ans-${i % 4} rounded-2xl p-5 flex items-center gap-4 text-white font-bold text-xl sm:text-2xl shadow-lg`;
+                            card.innerHTML = `<span class="text-3xl opacity-90">${s.symbol}</span><span>${this.escapeHtml(opt)}</span>`;
+                            optGrid.appendChild(card);
+                        });
+                    } else if (q.type === 'short') {
+                        optGrid.innerHTML = `<div class="sm:col-span-2 bg-white/10 border border-white/20 rounded-2xl p-6 text-center text-xl font-bold text-yellow-300">⌨️ Les joueurs saisissent leur réponse sur leur smartphone...</div>`;
+                    } else if (q.type === 'slider') {
+                        optGrid.innerHTML = `<div class="sm:col-span-2 bg-white/10 border border-white/20 rounded-2xl p-6 text-center text-xl font-bold text-yellow-300">🎚️ Estimation sur une échelle de ${q.min} à ${q.max}</div>`;
+                    }
+
+                    // Chronomètre
+                    this.currentDuration = this.settings.timeOverride > 0 ? this.settings.timeOverride : (q.time || 20);
+                    this.timeRemaining = this.currentDuration;
+                    this.questionStartTime = Date.now();
+                    $('hq-timer').textContent = this.timeRemaining;
+
+                    // Musique (sauf si média audio/vidéo présent)
+                    if (!q.audio && !q.video && !q.youtube) {
+                        SoundEngine.playMusic('question');
+                    } else {
+                        SoundEngine.stopMusic();
+                    }
+
+                    this.timerInterval = setInterval(() => {
+                        this.timeRemaining--;
+                        $('hq-timer').textContent = Math.max(0, this.timeRemaining);
+                        if (this.timeRemaining <= 5 && this.timeRemaining > 0) {
+                            SoundEngine.playTone(880, 0.08, 'sine', 0.08);
+                        }
+                        if (this.timeRemaining <= 0) {
+                            this.revealResults();
+                        }
+                    }, 1000);
+                }
+
+                // Diffuser la question aux joueurs
+                this.players.forEach((p, pid) => {
+                    this.sendToPlayer(pid, {
+                        type: 'state',
+                        phase: 'question',
+                        question: this.sanitizeQuestionForPlayer(q),
+                        showOnPhone: this.settings.showOnPhone,
+                        score: p.score,
+                        streak: p.streak
+                    });
+                });
+            },
+
+            renderMedia(q) {
+                const box = $('hq-media-container');
+                box.innerHTML = '';
+
+                if (q.youtube) {
+                    const embed = getYoutubeEmbedUrl(q.youtube);
+                    if (embed) {
+                        box.innerHTML = `<iframe class="w-full max-w-xl aspect-video rounded-2xl shadow-2xl border-2 border-white/20" src="${embed}" allow="autoplay; encrypted-media" allowfullscreen></iframe>`;
+                        return;
+                    }
+                }
+                if (q.video) {
+                    box.innerHTML = `<video src="${q.video}" autoplay controls class="max-h-[300px] rounded-2xl shadow-2xl border-2 border-white/20"></video>`;
+                    return;
+                }
+                if (q.audio) {
+                    box.innerHTML = `
+                        <div class="bg-black/30 border border-white/20 rounded-3xl p-6 flex flex-col items-center gap-4 w-full max-w-md shadow-xl">
+                            <div class="text-yellow-300 font-display font-bold text-lg">🎵 Mode Blind Test</div>
+                            <div class="flex items-end gap-2 h-16">
+                                <div class="w-3 bg-yellow-400 rounded-full eq-bar" style="animation-delay:0s"></div>
+                                <div class="w-3 bg-pink-400 rounded-full eq-bar" style="animation-delay:0.15s"></div>
+                                <div class="w-3 bg-cyan-400 rounded-full eq-bar" style="animation-delay:0.3s"></div>
+                                <div class="w-3 bg-green-400 rounded-full eq-bar" style="animation-delay:0.1s"></div>
+                                <div class="w-3 bg-orange-400 rounded-full eq-bar" style="animation-delay:0.25s"></div>
+                            </div>
+                            <audio src="${q.audio}" autoplay controls class="w-full"></audio>
+                        </div>`;
+                    return;
+                }
+                if (q.image) {
+                    box.innerHTML = `<img src="${q.image}" alt="Média" onerror="this.style.display='none'" class="max-h-[300px] rounded-2xl shadow-2xl object-contain border-2 border-white/20">`;
+                }
+            },
+
+            revealResults() {
+                clearInterval(this.timerInterval);
+                SoundEngine.stopMusic();
+                SoundEngine.playGong();
+
+                // Couper les médias en cours
+                $('hq-media-container').innerHTML = '';
+
+                this.phase = 'reveal';
+                const q = this.activeQuiz[this.currentIndex];
+                showHostSubView('host-reveal');
+                $('hr-title').textContent = q.title;
+
+                const isPoll = q.type === 'poll' || q.pointsMultiplier === 0;
+                const mult = q.pointsMultiplier ?? 1;
+
+                // Calcul des scores et séries pour chaque joueur
+                this.players.forEach((p, pid) => {
+                    const ans = this.answers.get(pid);
+                    let correct = false;
+                    let pointsEarned = 0;
+                    let streakBonus = 0;
+
+                    if (ans && !isPoll) {
+                        if (q.type === 'qcm' || q.type === 'tf') {
+                            correct = Number(ans.value) === Number(q.correct);
+                        } else if (q.type === 'short') {
+                            const normAns = normalizeText(ans.value);
+                            const accepted = (q.acceptedAnswers || []).map(normalizeText);
+                            correct = accepted.includes(normAns);
+                        } else if (q.type === 'slider') {
+                            const diff = Math.abs(Number(ans.value) - Number(q.correctValue));
+                            correct = diff <= (Number(q.margin) || 0);
+                        }
+
+                        if (correct) {
+                            const speedRatio = Math.max(0, 1 - (ans.timeMs / (this.currentDuration * 1000)));
+                            const basePoints = Math.round((500 + 500 * speedRatio) * mult);
+                            p.streak += 1;
+                            streakBonus = p.streak >= 2 ? Math.min(500, (p.streak - 1) * 100) : 0;
+                            pointsEarned = basePoints + streakBonus;
+                            p.score += pointsEarned;
+                        } else {
+                            p.streak = 0;
+                        }
+                    } else if (!isPoll) {
+                        p.streak = 0;
+                    }
+
+                    p.lastResult = { isPoll, correct, pointsEarned, streakBonus };
+                });
+
+                // Envoyer le retour immédiat à chaque joueur
+                this.players.forEach((p, pid) => {
+                    this.sendToPlayer(pid, {
+                        type: 'feedback',
+                        result: p.lastResult,
+                        score: p.score,
+                        streak: p.streak,
+                        rank: this.getPlayerRank(pid)
+                    });
+                });
+
+                // Affichage visuel des résultats côté Hôte
+                const viz = $('hr-viz-container');
+                const optGrid = $('hr-options-grid');
+                viz.innerHTML = '';
+                optGrid.innerHTML = '';
+
+                if (q.type === 'qcm' || q.type === 'tf' || q.type === 'poll') {
+                    const counts = (q.options || []).map(() => 0);
+                    this.answers.forEach(a => {
+                        const idx = Number(a.value);
+                        if (idx >= 0 && idx < counts.length) counts[idx]++;
+                    });
+                    const maxCount = Math.max(1, ...counts);
+
+                    const chart = document.createElement('div');
+                    chart.className = 'w-full max-w-3xl h-56 flex items-end justify-center gap-4 sm:gap-8 pt-6';
+                    counts.forEach((c, i) => {
+                        const s = SHAPES[i % 4];
+                        const pct = Math.max(12, Math.round((c / maxCount) * 100));
+                        const isRight = !isPoll && i === q.correct;
+                        const col = document.createElement('div');
+                        col.className = 'flex-1 max-w-[120px] h-full flex flex-col justify-end items-center';
+                        col.innerHTML = `
+                            <div class="font-display font-bold text-2xl mb-1 ${isRight ? 'text-yellow-300' : 'text-white'}">${c} ${isRight ? '✓' : ''}</div>
+                            <div class="w-full rounded-t-2xl bar-animate flex items-end justify-center pb-2 shadow-lg ${isRight ? 'ring-4 ring-yellow-300' : 'opacity-80'}"
+                                 style="height:${pct}%; background-color:${s.color}">
+                                <span class="text-2xl">${s.symbol}</span>
+                            </div>`;
+                        chart.appendChild(col);
+                    });
+                    viz.appendChild(chart);
+
+                    (q.options || []).forEach((opt, i) => {
+                        const s = SHAPES[i % 4];
+                        const isRight = !isPoll && i === q.correct;
+                        const card = document.createElement('div');
+                        card.className = `rounded-2xl p-4 flex items-center justify-between font-bold text-lg shadow ${isRight ? 'ring-4 ring-yellow-300 scale-[1.02]' : 'opacity-50'}`;
+                        card.style.backgroundColor = s.color;
+                        card.innerHTML = `<div class="flex items-center gap-3"><span class="text-2xl">${s.symbol}</span><span>${this.escapeHtml(opt)}</span></div>${isRight ? '<span class="text-2xl">✅</span>' : ''}`;
+                        optGrid.appendChild(card);
+                    });
+                } else if (q.type === 'short') {
+                    const acceptedHtml = (q.acceptedAnswers || []).map(a => `<span class="bg-emerald-500 text-white px-4 py-2 rounded-xl font-bold text-xl shadow">${this.escapeHtml(a)}</span>`).join('');
+                    viz.innerHTML = `
+                        <div class="text-center">
+                            <div class="text-purple-200 uppercase text-sm font-bold mb-3">Réponses acceptées</div>
+                            <div class="flex flex-wrap justify-center gap-3">${acceptedHtml}</div>
+                        </div>`;
+                } else if (q.type === 'slider') {
+                    const range = (q.max - q.min) || 1;
+                    const exactPct = ((q.correctValue - q.min) / range) * 100;
+                    const marginLeft = Math.max(0, ((q.correctValue - q.margin - q.min) / range) * 100);
+                    const marginRight = Math.min(100, ((q.correctValue + q.margin - q.min) / range) * 100);
+                    viz.innerHTML = `
+                        <div class="w-full max-w-2xl text-center">
+                            <div class="text-purple-200 uppercase text-sm font-bold mb-2">Valeur exacte</div>
+                            <div class="text-5xl font-display font-bold text-yellow-300 mb-1">${q.correctValue}</div>
+                            <div class="text-sm text-emerald-300 font-semibold mb-6">Marge d'erreur acceptée : ± ${q.margin} (de ${q.correctValue - q.margin} à ${q.correctValue + q.margin})</div>
+                            <div class="relative h-8 bg-white/20 rounded-full overflow-hidden">
+                                <div class="absolute top-0 bottom-0 bg-emerald-400/70" style="left:${marginLeft}%; width:${marginRight - marginLeft}%"></div>
+                                <div class="absolute top-0 bottom-0 w-1.5 bg-yellow-300" style="left:${exactPct}%"></div>
+                            </div>
+                            <div class="flex justify-between text-xs font-bold text-purple-200 mt-2">
+                                <span>${q.min}</span>
+                                <span>${q.max}</span>
+                            </div>
+                        </div>`;
+                }
+            },
+
+            getSortedPlayers() {
+                return Array.from(this.players.values()).sort((a, b) => b.score - a.score);
+            },
+
+            getPlayerRank(pid) {
+                const sorted = this.getSortedPlayers();
+                const idx = sorted.findIndex(p => p.id === pid);
+                return idx >= 0 ? idx + 1 : sorted.length;
+            },
+
+            showLeaderboard() {
+                // Si c'était la dernière question, passer directement au podium
+                if (this.currentIndex >= this.activeQuiz.length - 1) {
+                    this.showPodium();
+                    return;
+                }
+
+                this.phase = 'leaderboard';
+                showHostSubView('host-leaderboard');
+                const top5 = this.getSortedPlayers().slice(0, 5);
+                const list = $('hl-list');
+                list.innerHTML = '';
+
+                if (top5.length === 0) {
+                    list.innerHTML = '<div class="text-center text-purple-200 py-10">Aucun joueur connecté.</div>';
+                    return;
+                }
+
+                top5.forEach((p, idx) => {
+                    const row = document.createElement('div');
+                    row.className = `flex items-center justify-between p-4 sm:p-5 rounded-2xl shadow-xl animate-pop ${idx === 0 ? 'bg-yellow-400 text-purple-950' : 'bg-white/15 text-white border border-white/15'}`;
+                    row.style.animationDelay = `${idx * 0.08}s`;
+                    row.innerHTML = `
+                        <div class="flex items-center gap-4">
+                            <span class="font-display font-bold text-2xl w-8 text-center">${idx + 1}</span>
+                            <span class="text-3xl">${p.avatar}</span>
+                            <div>
+                                <div class="font-bold text-xl">${this.escapeHtml(p.name)}</div>
+                                ${p.streak >= 2 ? `<div class="text-xs font-extrabold ${idx === 0 ? 'text-orange-700' : 'text-orange-300'}">🔥 Série de ${p.streak}</div>` : ''}
+                            </div>
+                        </div>
+                        <div class="font-display font-bold text-2xl">${p.score} pts</div>`;
+                    list.appendChild(row);
+                });
+            },
+
+            nextQuestion() {
+                this.currentIndex++;
+                this.launchCurrentQuestion();
+            },
+
+            showPodium() {
+                this.phase = 'podium';
+                showHostSubView('host-podium');
+                SoundEngine.stopMusic();
+                SoundEngine.playFanfare();
+                startConfetti();
+
+                const sorted = this.getSortedPlayers();
+                // Prévenir tous les joueurs de la fin
+                sorted.forEach((p, idx) => {
+                    this.sendToPlayer(p.id, {
+                        type: 'podium',
+                        score: p.score,
+                        rank: idx + 1
+                    });
+                });
+
+                const stage = $('podium-stage');
+                stage.innerHTML = '';
+                const order = [
+                    { idx: 1, label: '2', medal: '🥈', height: 'h-48 sm:h-56', bg: 'from-slate-300 to-slate-400 text-slate-900', cls: 'podium-2' },
+                    { idx: 0, label: '1', medal: '🥇', height: 'h-64 sm:h-72', bg: 'from-yellow-300 to-amber-500 text-purple-950', cls: 'podium-1' },
+                    { idx: 2, label: '3', medal: '🥉', height: 'h-36 sm:h-44', bg: 'from-orange-400 to-amber-700 text-white', cls: 'podium-3' }
+                ];
+
+                order.forEach(slot => {
+                    const p = sorted[slot.idx];
+                    const col = document.createElement('div');
+                    col.className = `flex-1 max-w-[200px] flex flex-col items-center justify-end ${slot.cls}`;
+                    if (p) {
+                        col.innerHTML = `
+                            <div class="text-5xl mb-1">${p.avatar}</div>
+                            <div class="font-bold text-lg sm:text-xl text-center truncate w-full px-1">${this.escapeHtml(p.name)}</div>
+                            <div class="text-sm font-bold text-yellow-300 mb-2">${p.score} pts</div>
+                            <div class="w-full ${slot.height} bg-gradient-to-b ${slot.bg} rounded-t-3xl shadow-2xl flex flex-col items-center justify-start pt-4">
+                                <span class="text-4xl">${slot.medal}</span>
+                                <span class="font-display font-bold text-3xl mt-1">${slot.label}</span>
+                            </div>`;
+                    } else {
+                        col.innerHTML = `<div class="w-full ${slot.height} bg-white/10 rounded-t-3xl flex items-center justify-center opacity-30 font-display text-3xl">${slot.label}</div>`;
+                    }
+                    stage.appendChild(col);
+                });
+            },
+
+            exportCSV() {
+                const sorted = this.getSortedPlayers();
+                let csv = '\uFEFFRang;Pseudo;Avatar;Score;Meilleure Serie\n';
+                sorted.forEach((p, idx) => {
+                    const safeName = `"${String(p.name).replace(/"/g, '""')}"`;
+                    csv += `${idx + 1};${safeName};${p.avatar};${p.score};${p.streak}\n`;
+                });
+                const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `mouahoot_classement_${this.pin || 'export'}.csv`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('Classement exporté au format CSV !', 'success');
+            },
+
+            openJsonEditor() {
+                const body = `
+                    <p class="text-sm text-gray-600 mb-3">
+                        Modifiez le JSON ci-dessous pour personnaliser vos questions. Types supportés :
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">slide</code>,
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">qcm</code>,
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">tf</code>,
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">poll</code>,
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">short</code>,
+                        <code class="bg-purple-100 text-purple-800 px-1.5 py-0.5 rounded">slider</code>.
+                        Champs médias optionnels : <code>image</code>, <code>audio</code>, <code>video</code>, <code>youtube</code>.
+                    </p>
+                    <textarea id="json-editor-area" class="w-full h-80 font-mono text-xs bg-gray-900 text-green-300 p-4 rounded-xl focus:outline-none">${JSON.stringify(this.quiz, null, 2)}</textarea>
+                `;
+                openModal('Éditeur de Quiz JSON', body, [
+                    { label: 'Annuler' },
+                    {
+                        label: 'Enregistrer le quiz',
+                        className: 'px-5 py-2 rounded-xl font-bold bg-purple-700 text-white hover:bg-purple-800 transition',
+                        close: false,
+                        onClick: () => {
+                            try {
+                                const parsed = JSON.parse($('json-editor-area').value);
+                                if (!Array.isArray(parsed) || parsed.length === 0) {
+                                    throw new Error('Le JSON doit être un tableau non vide.');
+                                }
+                                this.quiz = parsed;
+                                $('quiz-count-badge').textContent = this.quiz.length;
+                                showToast(`Quiz mis à jour (${this.quiz.length} écrans) !`, 'success');
+                                closeModal();
+                            } catch (e) {
+                                showToast('JSON invalide : ' + e.message, 'error');
+                            }
+                        }
+                    }
+                ]);
+            },
+
+            cleanup() {
+                clearInterval(this.timerInterval);
+                SoundEngine.stopMusic();
+                stopConfetti();
+                if (this.peer) {
+                    this.peer.destroy();
+                    this.peer = null;
+                }
+            }
         };
-        document.getElementById('btn-kicked-home').onclick = () => showView('view-home');
-        document.getElementById('btn-player-finish-home').onclick = () => showView('view-home');
 
-        window.addEventListener('load', async () => {
-            initAvatarGrid();
-            await initFirebase();
+        // =====================================================================
+        // 7. LOGIQUE CÔTÉ JOUEUR (SMARTPHONE) — PEERJS CLIENT + RECONNEXION
+        // =====================================================================
+        const Player = {
+            peer: null,
+            conn: null,
+            pin: null,
+            playerId: null,
+            name: '',
+            avatar: '😎',
+            score: 0,
+            streak: 0,
+            hasAnswered: false,
 
-            // Détection automatique ?pin=XXXXXX dans l'URL (scan QR Code)
+            initForm(prefillPin = '') {
+                showMainView('view-player');
+                showPlayerSubView('player-join');
+                if (prefillPin) $('input-pin').value = prefillPin;
+
+                // Grille d'avatars
+                const grid = $('avatar-grid');
+                grid.innerHTML = '';
+                AVATARS.forEach(av => {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = `text-2xl p-2 rounded-xl border-2 transition ${av === this.avatar ? 'border-purple-600 bg-purple-100 scale-110' : 'border-transparent hover:bg-gray-100'}`;
+                    btn.textContent = av;
+                    btn.onclick = () => {
+                        this.avatar = av;
+                        this.initForm($('input-pin').value);
+                    };
+                    grid.appendChild(btn);
+                });
+            },
+
+            generateRandomName() {
+                const adj = RANDOM_ADJECTIVES[Math.floor(Math.random() * RANDOM_ADJECTIVES.length)];
+                const noun = RANDOM_NOUNS[Math.floor(Math.random() * RANDOM_NOUNS.length)];
+                $('input-nickname').value = `${adj}${noun}`;
+            },
+
+            connect(pin, name, avatar, existingPlayerId = null) {
+                const cleanPin = String(pin || '').replace(/\D/g, '');
+                const cleanName = String(name || '').trim();
+                if (cleanPin.length !== 6) {
+                    showToast('Veuillez entrer un code PIN à 6 chiffres.', 'error');
+                    return;
+                }
+                if (!cleanName) {
+                    showToast('Veuillez choisir un pseudo !', 'error');
+                    return;
+                }
+
+                this.cleanup();
+                this.pin = cleanPin;
+                this.name = cleanName;
+                this.avatar = avatar || '😎';
+                this.playerId = existingPlayerId || generatePlayerId();
+
+                // Sauvegarde pour reconnexion automatique
+                localStorage.setItem('mouahoot_session', JSON.stringify({
+                    pin: this.pin,
+                    playerId: this.playerId,
+                    name: this.name,
+                    avatar: this.avatar
+                }));
+
+                const submitBtn = $('btn-join-submit');
+                submitBtn.disabled = true;
+                submitBtn.textContent = 'Connexion en cours...';
+
+                this.peer = new Peer({ debug: 1 });
+
+                this.peer.on('open', () => {
+                    this.conn = this.peer.connect(`mouahoot-${this.pin}`, { reliable: true });
+
+                    const timeout = setTimeout(() => {
+                        if (!this.conn || !this.conn.open) {
+                            showToast('Salle introuvable. Vérifiez le code PIN !', 'error');
+                            submitBtn.disabled = false;
+                            submitBtn.textContent = "C'est parti ! 🚀";
+                        }
+                    }, 7000);
+
+                    this.conn.on('open', () => {
+                        clearTimeout(timeout);
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = "C'est parti ! 🚀";
+                        this.conn.send({
+                            type: 'join',
+                            playerId: this.playerId,
+                            name: this.name,
+                            avatar: this.avatar
+                        });
+                    });
+
+                    this.conn.on('data', (data) => this.handleHostMessage(data));
+
+                    this.conn.on('close', () => {
+                        showToast('Connexion interrompue avec l\'hôte.', 'warning');
+                    });
+
+                    this.conn.on('error', () => {
+                        clearTimeout(timeout);
+                        showToast('Erreur de connexion à la salle.', 'error');
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = "C'est parti ! 🚀";
+                    });
+                });
+
+                this.peer.on('error', (err) => {
+                    console.error('Player Peer error:', err);
+                    showToast('Impossible de joindre la salle (PIN invalide ?).', 'error');
+                    submitBtn.disabled = false;
+                    submitBtn.textContent = "C'est parti ! 🚀";
+                });
+            },
+
+            updateHeader() {
+                $('ph-avatar').textContent = this.avatar;
+                $('ph-name').textContent = this.name;
+                $('ph-score').textContent = `${this.score} pts`;
+                if (this.streak >= 2) {
+                    $('ph-streak').textContent = `🔥 ${this.streak}`;
+                    $('ph-streak').classList.remove('hidden');
+                } else {
+                    $('ph-streak').classList.add('hidden');
+                }
+            },
+
+            handleHostMessage(msg) {
+                if (!msg || !msg.type) return;
+
+                if (msg.type === 'joined') {
+                    this.score = msg.score || 0;
+                    this.streak = msg.streak || 0;
+                    this.updateHeader();
+                    $('pl-avatar').textContent = this.avatar;
+                    $('pl-nickname').textContent = this.name;
+                    if (msg.phase === 'lobby') {
+                        showPlayerSubView('player-lobby');
+                    }
+                }
+
+                if (msg.type === 'kicked') {
+                    localStorage.removeItem('mouahoot_session');
+                    showPlayerSubView('player-kicked');
+                    this.cleanup();
+                }
+
+                if (msg.type === 'state') {
+                    this.score = msg.score ?? this.score;
+                    this.streak = msg.streak ?? this.streak;
+                    this.updateHeader();
+
+                    if (msg.phase === 'lobby') {
+                        showPlayerSubView('player-lobby');
+                    } else if (msg.phase === 'answered') {
+                        this.hasAnswered = true;
+                        showPlayerSubView('player-answered');
+                    } else if (msg.phase === 'question') {
+                        this.hasAnswered = false;
+                        this.renderQuestion(msg.question, msg.showOnPhone);
+                    }
+                }
+
+                if (msg.type === 'feedback') {
+                    this.score = msg.score ?? this.score;
+                    this.streak = msg.streak ?? this.streak;
+                    this.updateHeader();
+                    this.renderFeedback(msg.result, msg.rank);
+                }
+
+                if (msg.type === 'podium') {
+                    this.score = msg.score ?? this.score;
+                    this.updateHeader();
+                    localStorage.removeItem('mouahoot_session');
+                    showPlayerSubView('player-end');
+                    $('pe-medal').textContent = msg.rank === 1 ? '🥇' : msg.rank === 2 ? '🥈' : msg.rank === 3 ? '🥉' : '🏆';
+                    $('pe-rank').textContent = formatRank(msg.rank);
+                    $('pe-score').textContent = `${this.score} pts`;
+                }
+            },
+
+            renderQuestion(q, showOnPhone) {
+                showPlayerSubView('player-question');
+                const textBox = $('pq-text-box');
+                const iface = $('pq-interface');
+                iface.innerHTML = '';
+
+                if (q.type === 'slide') {
+                    textBox.classList.add('hidden');
+                    iface.innerHTML = `
+                        <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-3xl p-8 text-center animate-pop">
+                            <div class="text-6xl mb-4">👀</div>
+                            <h3 class="text-2xl font-display font-bold text-yellow-300 mb-2">Regardez l'écran principal</h3>
+                            <p class="text-purple-200 text-sm">Diapositive d'information en cours...</p>
+                        </div>`;
+                    return;
+                }
+
+                if (showOnPhone) {
+                    textBox.classList.remove('hidden');
+                    $('pq-title').textContent = q.title;
+                    $('pq-badge').textContent = q.pointsMultiplier === 2 ? '⭐ POINTS DOUBLES' : (q.type === 'poll' || q.pointsMultiplier === 0 ? '📊 SONDAGE' : 'QUESTION');
+                } else {
+                    textBox.classList.add('hidden');
+                }
+
+                if (q.type === 'qcm' || q.type === 'tf' || q.type === 'poll') {
+                    const grid = document.createElement('div');
+                    grid.className = 'grid grid-cols-2 gap-3.5 flex-1 max-h-[420px]';
+                    (q.options || []).forEach((opt, i) => {
+                        const s = SHAPES[i % 4];
+                        const btn = document.createElement('button');
+                        btn.className = `btn-ans-${i % 4} rounded-2xl p-4 flex flex-col items-center justify-center text-white font-bold transition min-h-[120px]`;
+                        btn.innerHTML = `
+                            <span class="text-4xl sm:text-5xl mb-1">${s.symbol}</span>
+                            ${showOnPhone ? `<span class="text-sm sm:text-base text-center leading-tight line-clamp-3">${Host.escapeHtml(opt)}</span>` : ''}
+                        `;
+                        btn.onclick = () => this.submitAnswer(i);
+                        grid.appendChild(btn);
+                    });
+                    iface.appendChild(grid);
+                } else if (q.type === 'short') {
+                    iface.innerHTML = `
+                        <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-3xl p-6 space-y-4 animate-pop">
+                            <label class="block text-sm font-bold text-purple-200 uppercase">Tapez votre réponse</label>
+                            <input type="text" id="pq-short-input" autocomplete="off" placeholder="Votre réponse ici..."
+                                class="w-full text-purple-950 text-xl font-bold py-4 px-4 rounded-2xl focus:outline-none focus:ring-4 focus:ring-yellow-400">
+                            <button id="pq-short-submit" class="w-full bg-yellow-400 hover:bg-yellow-300 text-purple-950 font-display font-bold text-xl py-4 rounded-2xl shadow-xl transition">
+                                Envoyer ➤
+                            </button>
+                        </div>`;
+                    const inp = $('pq-short-input');
+                    const sendShort = () => {
+                        if (!inp.value.trim()) {
+                            showToast('Écrivez une réponse avant d\'envoyer !', 'warning');
+                            return;
+                        }
+                        this.submitAnswer(inp.value.trim());
+                    };
+                    $('pq-short-submit').onclick = sendShort;
+                    inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendShort(); });
+                    setTimeout(() => inp.focus(), 100);
+                } else if (q.type === 'slider') {
+                    const startVal = Math.round((q.min + q.max) / 2);
+                    iface.innerHTML = `
+                        <div class="bg-white/10 backdrop-blur-md border border-white/20 rounded-3xl p-6 space-y-6 text-center animate-pop">
+                            <div class="text-5xl font-display font-bold text-yellow-300" id="pq-slider-val">${startVal}</div>
+                            <input type="range" id="pq-slider-input" class="w-full kahoot-slider" min="${q.min}" max="${q.max}" step="${q.step || 1}" value="${startVal}">
+                            <div class="flex justify-between text-xs font-bold text-purple-200">
+                                <span>${q.min}</span>
+                                <span>${q.max}</span>
+                            </div>
+                            <button id="pq-slider-submit" class="w-full bg-yellow-400 hover:bg-yellow-300 text-purple-950 font-display font-bold text-xl py-4 rounded-2xl shadow-xl transition">
+                                Valider cette estimation ➤
+                            </button>
+                        </div>`;
+                    const slider = $('pq-slider-input');
+                    slider.oninput = () => { $('pq-slider-val').textContent = slider.value; };
+                    $('pq-slider-submit').onclick = () => this.submitAnswer(Number(slider.value));
+                }
+            },
+
+            submitAnswer(value) {
+                if (this.hasAnswered) return;
+                this.hasAnswered = true;
+                if (this.conn && this.conn.open) {
+                    this.conn.send({ type: 'answer', playerId: this.playerId, value });
+                }
+                showPlayerSubView('player-answered');
+            },
+
+            renderFeedback(result, rank) {
+                const screen = $('player-feedback');
+                showPlayerSubView('player-feedback');
+                screen.classList.remove('bg-emerald-600', 'bg-red-600', 'bg-blue-600');
+
+                if (result.isPoll) {
+                    screen.classList.add('bg-blue-600');
+                    $('pf-icon').textContent = '📊';
+                    $('pf-title').textContent = 'Vote enregistré !';
+                    $('pf-points').textContent = 'Sondage (0 pt)';
+                    $('pf-streak-box').classList.add('hidden');
+                } else if (result.correct) {
+                    screen.classList.add('bg-emerald-600');
+                    $('pf-icon').textContent = '🎉';
+                    $('pf-title').textContent = 'Bonne réponse !';
+                    $('pf-points').textContent = `+ ${result.pointsEarned} pts`;
+                    if (this.streak >= 2) {
+                        $('pf-streak-val').textContent = this.streak;
+                        $('pf-streak-bonus').textContent = result.streakBonus;
+                        $('pf-streak-box').classList.remove('hidden');
+                    } else {
+                        $('pf-streak-box').classList.add('hidden');
+                    }
+                } else {
+                    screen.classList.add('bg-red-600');
+                    $('pf-icon').textContent = '❌';
+                    $('pf-title').textContent = 'Dommage !';
+                    $('pf-points').textContent = '+ 0 pt';
+                    $('pf-streak-box').classList.add('hidden');
+                }
+
+                $('pf-rank').textContent = formatRank(rank);
+                $('pf-total').textContent = `Score total : ${this.score} pts`;
+            },
+
+            cleanup() {
+                if (this.conn) { this.conn.close(); this.conn = null; }
+                if (this.peer) { this.peer.destroy(); this.peer = null; }
+            }
+        };
+
+        // =====================================================================
+        // 8. ÉVÉNEMENTS ET INITIALISATION AU CHARGEMENT
+        // =====================================================================
+        window.addEventListener('DOMContentLoaded', () => {
+            // Navigation Accueil
+            $('btn-goto-host').onclick = () => Host.startSession();
+            $('btn-goto-player').onclick = () => Player.initForm();
+
+            // Boutons Hôte
+            $('btn-host-home').onclick = () => { Host.cleanup(); showMainView('view-home'); };
+            $('btn-toggle-mute').onclick = () => SoundEngine.toggleMute();
+            $('btn-edit-json').onclick = () => Host.openJsonEditor();
+            $('btn-start-game').onclick = () => Host.startGame();
+            $('btn-skip-timer').onclick = () => Host.revealResults();
+            $('btn-slide-next').onclick = () => Host.nextQuestion();
+            $('btn-show-leaderboard').onclick = () => Host.showLeaderboard();
+            $('btn-next-question').onclick = () => Host.nextQuestion();
+            $('btn-export-csv').onclick = () => Host.exportCSV();
+            $('btn-new-game').onclick = () => Host.startSession();
+
+            $('opt-time-override').onchange = (e) => {
+                const val = Number(e.target.value);
+                $('opt-time-label').textContent = val > 0 ? `${val} sec` : 'Selon JSON';
+            };
+
+            // Boutons Joueur
+            $('btn-player-back').onclick = () => { Player.cleanup(); showMainView('view-home'); };
+            $('btn-random-name').onclick = () => Player.generateRandomName();
+            $('btn-join-submit').onclick = () => Player.connect($('input-pin').value, $('input-nickname').value, Player.avatar);
+            $('btn-kicked-home').onclick = () => showMainView('view-home');
+            $('btn-player-finish-home').onclick = () => { Player.cleanup(); showMainView('view-home'); };
+
+            // Détection QR Code (?pin=XXXXXX)
             const params = new URLSearchParams(window.location.search);
             const urlPin = params.get('pin');
-            if (urlPin && /^\d{6}$/.test(urlPin)) {
-                document.getElementById('input-pin').value = urlPin;
-                showView('view-player');
-                showPlayerSubView('player-join');
+            if (urlPin) {
+                Player.initForm(urlPin);
                 return;
             }
 
-            // Vérification reconnexion automatique (localStorage)
+            // Détection Reconnexion automatique (localStorage)
             try {
-                const saved = JSON.parse(localStorage.getItem('simili_kahoot_session') || 'null');
+                const saved = JSON.parse(localStorage.getItem('mouahoot_session') || 'null');
                 if (saved && saved.pin && saved.playerId) {
-                    const banner = document.getElementById('reconnect-banner');
-                    document.getElementById('reconnect-info').textContent = `${saved.avatar} ${saved.nickname} • PIN ${saved.pin}`;
-                    banner.classList.remove('hidden');
-                    document.getElementById('btn-reconnect-yes').onclick = () => {
-                        joinRoom(saved.pin, saved.nickname, saved.avatar, saved.playerId);
+                    $('reconnect-info').textContent = `${saved.avatar} ${saved.name} • Salle ${saved.pin}`;
+                    $('reconnect-banner').classList.remove('hidden');
+                    $('btn-reconnect-yes').onclick = () => {
+                        Player.initForm(saved.pin);
+                        $('input-nickname').value = saved.name;
+                        Player.connect(saved.pin, saved.name, saved.avatar, saved.playerId);
                     };
-                    document.getElementById('btn-reconnect-no').onclick = () => {
-                        clearPlayerSession();
-                        banner.classList.add('hidden');
+                    $('btn-reconnect-no').onclick = () => {
+                        localStorage.removeItem('mouahoot_session');
+                        $('reconnect-banner').classList.add('hidden');
                     };
                 }
             } catch (e) {}
