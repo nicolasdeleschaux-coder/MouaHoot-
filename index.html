@@ -245,8 +245,8 @@
             </div>
 
             <div class="flex items-center gap-2 flex-wrap">
-                <button id="btn-studio-settings" class="bg-white/10 hover:bg-white/20 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition" title="Paramètres du quiz">
-                    ⚙️ Paramètres
+                <button id="btn-studio-settings" class="bg-yellow-400/20 hover:bg-yellow-400/35 border border-yellow-400/50 text-yellow-200 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition" title="Règles de la partie & Score">
+                    ⚙️ Règles & Score
                 </button>
                 <button id="btn-studio-import" class="bg-white/10 hover:bg-white/20 px-3 py-2 rounded-xl text-xs sm:text-sm font-bold transition" title="Importer un fichier JSON">
                     📥 Importer
@@ -367,8 +367,8 @@
                     <div id="prop-points-wrap">
                         <label class="block text-xs font-bold text-slate-300 mb-1.5">⭐ Points</label>
                         <select id="prop-points" class="w-full bg-slate-800 text-white rounded-xl p-2.5 border border-white/15 text-sm font-semibold focus:outline-none focus:border-yellow-400">
-                            <option value="1">Normaux (1000 pts)</option>
-                            <option value="2">Doubles (2000 pts)</option>
+                            <option value="1">Normaux (x1)</option>
+                            <option value="2">Doubles (x2)</option>
                             <option value="0">Aucun point (0 pt)</option>
                         </select>
                     </div>
@@ -439,6 +439,7 @@
                         <div class="bg-white/10 rounded-2xl p-4 mb-4">
                             <div id="lobby-quiz-name" class="font-bold text-lg text-yellow-300"></div>
                             <div id="lobby-quiz-meta" class="text-xs text-purple-200 mt-1"></div>
+                            <div id="lobby-scoring-summary" class="text-[11px] text-emerald-300 font-semibold mt-2 pt-2 border-t border-white/10"></div>
                         </div>
                         <div class="space-y-2 text-sm">
                             <label class="flex items-center justify-between bg-white/5 p-3 rounded-xl cursor-pointer">
@@ -456,6 +457,9 @@
                         </div>
                     </div>
                     <div class="mt-5 space-y-2.5">
+                        <button id="btn-lobby-scoring" class="w-full bg-yellow-400/20 hover:bg-yellow-400/35 border border-yellow-400/50 text-yellow-200 font-bold py-2.5 px-4 rounded-xl text-sm transition">
+                            ⚙️ Règles & Score (Rapidité, Bonus...)
+                        </button>
                         <button id="btn-lobby-edit" class="w-full bg-white/15 hover:bg-white/25 text-white font-bold py-2.5 px-4 rounded-xl text-sm transition">
                             🎨 Modifier ce quiz dans le Studio
                         </button>
@@ -660,7 +664,8 @@
             <div class="max-w-sm w-full animate-pop">
                 <div id="pf-icon" class="text-7xl mb-4">🎉</div>
                 <h2 id="pf-title" class="text-4xl font-display font-bold mb-2">Bonne réponse !</h2>
-                <div id="pf-points" class="inline-block bg-black/25 px-6 py-2 rounded-full text-2xl font-display font-bold mb-4">+ 950 pts</div>
+                <div id="pf-points" class="inline-block bg-black/25 px-6 py-2 rounded-full text-2xl font-display font-bold mb-3">+ 950 pts</div>
+                <div id="pf-breakdown" class="text-xs sm:text-sm font-semibold text-white/95 bg-black/20 rounded-xl px-4 py-2 mb-4 hidden"></div>
                 <div id="pf-streak-box" class="hidden mb-4">
                     <span class="bg-orange-500 text-white px-4 py-1.5 rounded-full font-bold text-sm shadow-lg">
                         🔥 Série de <span id="pf-streak-val">2</span> ! (+<span id="pf-streak-bonus">100</span> pts)
@@ -835,11 +840,274 @@
         // =====================================================================
         // 2. GESTIONNAIRE DE QUIZ (LOCALSTORAGE + DÉMO COMPLÈTE)
         // =====================================================================
+        const DEFAULT_SETTINGS = {
+            showOnPhone: true,
+            shuffleQuestions: false,
+            shuffleAnswers: false,
+            blindTestMuteBg: true,
+            basePoints: 1000,
+            speedMode: 'standard', // 'standard' | 'fixed' | 'ultra' | 'custom'
+            customMinPct: 50,      // 0..100
+            customCurve: 'linear', // 'linear' | 'exp'
+            firstBonusEnabled: false,
+            firstBonusPoints: 150,
+            streakEnabled: true,
+            streakThreshold: 2,
+            streakStepPoints: 100,
+            streakMaxBonus: 500,
+            penaltyEnabled: false,
+            penaltyPoints: 250,
+            preventNegative: true
+        };
+
+        function mergeSettings(raw = {}) {
+            return { ...DEFAULT_SETTINGS, ...(raw || {}) };
+        }
+
+        // Moteur centralisé de calcul des points (utilisé par le simulateur et par la partie)
+        function computeQuestionScore(settings, durationSec, timeMs, mult, isCorrect, newStreak, isFirstCorrect) {
+            const s = mergeSettings(settings);
+            if (!isCorrect) {
+                if (s.penaltyEnabled) {
+                    const pen = Math.max(0, Number(s.penaltyPoints) || 0);
+                    return { total: -pen, basePts: 0, firstBonus: 0, streakBonus: 0, penalty: pen };
+                }
+                return { total: 0, basePts: 0, firstBonus: 0, streakBonus: 0, penalty: 0 };
+            }
+
+            const base = Math.max(0, Number(s.basePoints) || 1000);
+            const durMs = Math.max(1000, (Number(durationSec) || 20) * 1000);
+            const ratio = Math.max(0, Math.min(1, 1 - (timeMs / durMs))); // 1 = instantané, 0 = fin du chrono
+
+            let speedFactor = 1;
+            if (s.speedMode === 'fixed') {
+                speedFactor = 1;
+            } else if (s.speedMode === 'standard') {
+                speedFactor = 0.5 + 0.5 * ratio;
+            } else if (s.speedMode === 'ultra') {
+                speedFactor = Math.pow(ratio, 2);
+            } else if (s.speedMode === 'custom') {
+                const minF = Math.max(0, Math.min(1, (Number(s.customMinPct) || 0) / 100));
+                const curved = s.customCurve === 'exp' ? Math.pow(ratio, 2) : ratio;
+                speedFactor = minF + (1 - minF) * curved;
+            }
+
+            const basePts = Math.round(base * speedFactor * (Number(mult) || 1));
+            const firstBonus = (s.firstBonusEnabled && isFirstCorrect) ? Math.max(0, Number(s.firstBonusPoints) || 0) : 0;
+
+            let streakBonus = 0;
+            if (s.streakEnabled && newStreak >= (Number(s.streakThreshold) || 2)) {
+                const levels = newStreak - (Number(s.streakThreshold) || 2) + 1;
+                streakBonus = Math.min(Math.max(0, Number(s.streakMaxBonus) || 0), levels * Math.max(0, Number(s.streakStepPoints) || 0));
+            }
+
+            return {
+                total: basePts + firstBonus + streakBonus,
+                basePts,
+                firstBonus,
+                streakBonus,
+                penalty: 0
+            };
+        }
+
+        function formatScoringSummary(settings) {
+            const s = mergeSettings(settings);
+            const modeLabels = { standard: 'Standard (50-100%)', fixed: 'Points fixes', ultra: 'Ultra-rapide', custom: `Perso (${s.customMinPct}%+)` };
+            const parts = [`⚡ ${modeLabels[s.speedMode] || 'Standard'}`, `⭐ ${s.basePoints} pts`];
+            if (s.firstBonusEnabled) parts.push(`🥇 1er +${s.firstBonusPoints}`);
+            if (s.streakEnabled) parts.push(`🔥 Série x${s.streakThreshold}+`);
+            if (s.penaltyEnabled) parts.push(`⚠️ Erreur -${s.penaltyPoints}`);
+            return parts.join(' • ');
+        }
+
+        // Modale complète "⚙️ Règles & Score" avec simulateur en direct
+        function openScoringSettingsModal(quiz, onSaved) {
+            const draft = mergeSettings(quiz.settings);
+
+            const bodyHtml = `
+                <div class="space-y-5 text-sm">
+                    <!-- 1. Mode de rapidité -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100">
+                        <div class="font-display font-bold text-purple-950 text-base mb-2">⚡ 1. Calcul de la rapidité</div>
+                        <div class="grid grid-cols-2 gap-2" id="sc-mode-grid">
+                            ${[
+                                { id: 'standard', title: 'Standard (Kahoot)', sub: '50% à 100% (linéaire)' },
+                                { id: 'fixed',    title: 'Points fixes',      sub: '100% sans rapidité' },
+                                { id: 'ultra',    title: 'Ultra-rapide',      sub: '0% à 100% (compétitif)' },
+                                { id: 'custom',   title: 'Personnalisé',      sub: 'Min % + courbe au choix' }
+                            ].map(m => `
+                                <button type="button" data-mode="${m.id}" class="sc-mode-btn text-left p-3 rounded-xl border-2 transition ${draft.speedMode === m.id ? 'border-purple-700 bg-purple-700 text-white shadow' : 'border-purple-200 bg-white text-purple-950 hover:border-purple-400'}">
+                                    <div class="font-bold text-xs sm:text-sm">${m.title}</div>
+                                    <div class="text-[11px] opacity-80">${m.sub}</div>
+                                </button>`).join('')}
+                        </div>
+                        <div id="sc-custom-box" class="mt-3 pt-3 border-t border-purple-200 space-y-3 ${draft.speedMode === 'custom' ? '' : 'hidden'}">
+                            <div>
+                                <div class="flex justify-between text-xs font-bold text-purple-900 mb-1">
+                                    <span>Minimum garanti à la dernière seconde</span>
+                                    <span id="sc-min-val">${draft.customMinPct}%</span>
+                                </div>
+                                <input type="range" id="sc-custom-min" min="0" max="100" step="5" value="${draft.customMinPct}" class="w-full accent-purple-700">
+                            </div>
+                            <div class="flex items-center gap-4 text-xs font-bold text-purple-900">
+                                <span>Courbe :</span>
+                                <label class="flex items-center gap-1.5 cursor-pointer"><input type="radio" name="sc-curve" value="linear" ${draft.customCurve === 'linear' ? 'checked' : ''} class="accent-purple-700"> Linéaire</label>
+                                <label class="flex items-center gap-1.5 cursor-pointer"><input type="radio" name="sc-curve" value="exp" ${draft.customCurve === 'exp' ? 'checked' : ''} class="accent-purple-700"> Exponentielle</label>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- 2. Points de base -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100">
+                        <div class="font-display font-bold text-purple-950 text-base mb-2">⭐ 2. Points de base par bonne réponse</div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <input type="number" id="sc-base-pts" min="0" step="50" value="${draft.basePoints}" class="w-28 bg-white border-2 border-purple-200 rounded-xl px-3 py-2 font-bold text-purple-950 focus:outline-none focus:border-purple-600">
+                            ${[100, 500, 1000, 2000].map(v => `<button type="button" class="sc-base-preset px-3 py-2 rounded-xl bg-white border border-purple-200 hover:bg-purple-700 hover:text-white font-bold text-xs transition" data-val="${v}">${v}</button>`).join('')}
+                        </div>
+                    </div>
+
+                    <!-- 3. Bonus Premier à répondre -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="font-display font-bold text-purple-950 text-base">🥇 3. Bonus « Premier à répondre »</span>
+                            <input type="checkbox" id="sc-first-on" ${draft.firstBonusEnabled ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
+                        </label>
+                        <div id="sc-first-box" class="mt-2 flex items-center gap-2 text-xs font-bold text-purple-900 ${draft.firstBonusEnabled ? '' : 'hidden'}">
+                            <span>Bonus attribué au plus rapide (bonne réponse) : +</span>
+                            <input type="number" id="sc-first-pts" min="0" step="25" value="${draft.firstBonusPoints}" class="w-24 bg-white border border-purple-200 rounded-lg px-2 py-1 text-purple-950">
+                            <span>pts</span>
+                        </div>
+                    </div>
+
+                    <!-- 4. Séries (Answer Streaks) -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="font-display font-bold text-purple-950 text-base">🔥 4. Bonus de Séries (Answer Streaks)</span>
+                            <input type="checkbox" id="sc-streak-on" ${draft.streakEnabled ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
+                        </label>
+                        <div id="sc-streak-box" class="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs ${draft.streakEnabled ? '' : 'hidden'}">
+                            <label class="block font-bold text-purple-900">Déclenchement
+                                <select id="sc-streak-thresh" class="mt-1 w-full bg-white border border-purple-200 rounded-lg p-2 text-purple-950">
+                                    <option value="2" ${draft.streakThreshold == 2 ? 'selected' : ''}>Dès 2 bonnes réponses</option>
+                                    <option value="3" ${draft.streakThreshold == 3 ? 'selected' : ''}>Dès 3 bonnes réponses</option>
+                                </select>
+                            </label>
+                            <label class="block font-bold text-purple-900">Points / palier
+                                <input type="number" id="sc-streak-step" min="0" step="25" value="${draft.streakStepPoints}" class="mt-1 w-full bg-white border border-purple-200 rounded-lg p-2 text-purple-950">
+                            </label>
+                            <label class="block font-bold text-purple-900">Plafond max
+                                <input type="number" id="sc-streak-max" min="0" step="50" value="${draft.streakMaxBonus}" class="mt-1 w-full bg-white border border-purple-200 rounded-lg p-2 text-purple-950">
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 5. Pénalité de mauvaise réponse -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="font-display font-bold text-purple-950 text-base">⚠️ 5. Pénalité de mauvaise réponse</span>
+                            <input type="checkbox" id="sc-pen-on" ${draft.penaltyEnabled ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
+                        </label>
+                        <div id="sc-pen-box" class="mt-3 space-y-2 text-xs font-bold text-purple-900 ${draft.penaltyEnabled ? '' : 'hidden'}">
+                            <div class="flex items-center gap-2">
+                                <span>Points retirés : -</span>
+                                <input type="number" id="sc-pen-pts" min="0" step="50" value="${draft.penaltyPoints}" class="w-24 bg-white border border-purple-200 rounded-lg px-2 py-1 text-purple-950">
+                                <span>pts</span>
+                            </div>
+                            <label class="flex items-center gap-2 cursor-pointer">
+                                <input type="checkbox" id="sc-no-neg" ${draft.preventNegative ? 'checked' : ''} class="w-4 h-4 accent-purple-700">
+                                <span>Empêcher les scores négatifs (minimum 0 pt)</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <!-- 6. Options générales -->
+                    <div class="bg-purple-50 rounded-2xl p-4 border border-purple-100 space-y-2">
+                        <div class="font-display font-bold text-purple-950 text-base mb-1">🎮 6. Options générales de partie</div>
+                        <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold text-gray-800">Afficher questions & réponses sur smartphone</span><input type="checkbox" id="sc-show-phone" ${draft.showOnPhone ? 'checked' : ''} class="w-5 h-5 accent-purple-700"></label>
+                        <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold text-gray-800">Mélanger l'ordre des questions</span><input type="checkbox" id="sc-shuf-q" ${draft.shuffleQuestions ? 'checked' : ''} class="w-5 h-5 accent-purple-700"></label>
+                        <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold text-gray-800">Mélanger l'ordre des réponses</span><input type="checkbox" id="sc-shuf-a" ${draft.shuffleAnswers ? 'checked' : ''} class="w-5 h-5 accent-purple-700"></label>
+                        <label class="flex items-center justify-between cursor-pointer"><span class="font-semibold text-gray-800">Mode Blind Test (couper la musique de fond sur audio/vidéo)</span><input type="checkbox" id="sc-blind-mute" ${draft.blindTestMuteBg ? 'checked' : ''} class="w-5 h-5 accent-purple-700"></label>
+                    </div>
+
+                    <!-- 7. Simulateur en direct -->
+                    <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-inner">
+                        <div class="text-xs uppercase tracking-wider font-extrabold text-yellow-300 mb-2">📊 Simulateur en direct (question de 20 sec • x1)</div>
+                        <div id="sc-sim-grid" class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center text-xs"></div>
+                    </div>
+                </div>`;
+
+            openModal('⚙️ Règles de la partie & Score', bodyHtml, [
+                { label: 'Annuler' },
+                {
+                    label: 'Enregistrer les règles',
+                    className: 'px-5 py-2.5 rounded-xl font-bold bg-purple-700 hover:bg-purple-800 text-white shadow-lg transition',
+                    onClick: () => {
+                        quiz.settings = { ...draft };
+                        Store.save();
+                        if (onSaved) onSaved(quiz.settings);
+                        showToast('Règles & Score enregistrés !', 'success');
+                    }
+                }
+            ]);
+
+            const updateSim = () => {
+                const r1 = computeQuestionScore(draft, 20, 1000, 1, true, 1, false);
+                const r10 = computeQuestionScore(draft, 20, 10000, 1, true, 1, false);
+                const r19 = computeQuestionScore(draft, 20, 19000, 1, true, 1, false);
+                const rStreak = computeQuestionScore(draft, 20, 5000, 1, true, 3, false);
+                const rWrong = computeQuestionScore(draft, 20, 5000, 1, false, 0, false);
+
+                $('sc-sim-grid').innerHTML = `
+                    <div class="bg-white/10 rounded-xl p-2"><div class="text-purple-200">En 1s</div><div class="font-display font-bold text-base text-emerald-300">+${r1.basePts}</div>${draft.firstBonusEnabled ? `<div class="text-[10px] text-yellow-300">1er: +${draft.firstBonusPoints}</div>` : ''}</div>
+                    <div class="bg-white/10 rounded-xl p-2"><div class="text-purple-200">À 10s</div><div class="font-display font-bold text-base text-emerald-300">+${r10.basePts}</div></div>
+                    <div class="bg-white/10 rounded-xl p-2"><div class="text-purple-200">À 19s</div><div class="font-display font-bold text-base text-emerald-300">+${r19.basePts}</div></div>
+                    <div class="bg-white/10 rounded-xl p-2"><div class="text-purple-200">🔥 Série x3</div><div class="font-display font-bold text-base text-orange-300">+${rStreak.streakBonus}</div></div>
+                    <div class="bg-white/10 rounded-xl p-2"><div class="text-purple-200">❌ Erreur</div><div class="font-display font-bold text-base ${rWrong.total < 0 ? 'text-red-400' : 'text-slate-300'}">${rWrong.total}</div></div>`;
+            };
+
+            document.querySelectorAll('.sc-mode-btn').forEach(btn => {
+                btn.onclick = () => {
+                    draft.speedMode = btn.dataset.mode;
+                    document.querySelectorAll('.sc-mode-btn').forEach(b => {
+                        const act = b.dataset.mode === draft.speedMode;
+                        b.className = `sc-mode-btn text-left p-3 rounded-xl border-2 transition ${act ? 'border-purple-700 bg-purple-700 text-white shadow' : 'border-purple-200 bg-white text-purple-950 hover:border-purple-400'}`;
+                    });
+                    $('sc-custom-box').classList.toggle('hidden', draft.speedMode !== 'custom');
+                    updateSim();
+                };
+            });
+
+            $('sc-custom-min').oninput = (e) => { draft.customMinPct = Number(e.target.value); $('sc-min-val').textContent = `${draft.customMinPct}%`; updateSim(); };
+            document.querySelectorAll('input[name="sc-curve"]').forEach(r => r.onchange = (e) => { draft.customCurve = e.target.value; updateSim(); });
+
+            $('sc-base-pts').oninput = (e) => { draft.basePoints = Math.max(0, Number(e.target.value) || 0); updateSim(); };
+            document.querySelectorAll('.sc-base-preset').forEach(b => b.onclick = () => { draft.basePoints = Number(b.dataset.val); $('sc-base-pts').value = draft.basePoints; updateSim(); });
+
+            $('sc-first-on').onchange = (e) => { draft.firstBonusEnabled = e.target.checked; $('sc-first-box').classList.toggle('hidden', !draft.firstBonusEnabled); updateSim(); };
+            $('sc-first-pts').oninput = (e) => { draft.firstBonusPoints = Math.max(0, Number(e.target.value) || 0); updateSim(); };
+
+            $('sc-streak-on').onchange = (e) => { draft.streakEnabled = e.target.checked; $('sc-streak-box').classList.toggle('hidden', !draft.streakEnabled); updateSim(); };
+            $('sc-streak-thresh').onchange = (e) => { draft.streakThreshold = Number(e.target.value); updateSim(); };
+            $('sc-streak-step').oninput = (e) => { draft.streakStepPoints = Math.max(0, Number(e.target.value) || 0); updateSim(); };
+            $('sc-streak-max').oninput = (e) => { draft.streakMaxBonus = Math.max(0, Number(e.target.value) || 0); updateSim(); };
+
+            $('sc-pen-on').onchange = (e) => { draft.penaltyEnabled = e.target.checked; $('sc-pen-box').classList.toggle('hidden', !draft.penaltyEnabled); updateSim(); };
+            $('sc-pen-pts').oninput = (e) => { draft.penaltyPoints = Math.max(0, Number(e.target.value) || 0); updateSim(); };
+            $('sc-no-neg').onchange = (e) => { draft.preventNegative = e.target.checked; };
+
+            $('sc-show-phone').onchange = (e) => { draft.showOnPhone = e.target.checked; };
+            $('sc-shuf-q').onchange = (e) => { draft.shuffleQuestions = e.target.checked; };
+            $('sc-shuf-a').onchange = (e) => { draft.shuffleAnswers = e.target.checked; };
+            $('sc-blind-mute').onchange = (e) => { draft.blindTestMuteBg = e.target.checked; };
+
+            updateSim();
+        }
+
         const DEMO_QUIZ = {
             id: 'demo_quiz_v2',
             title: 'Quiz Démo Complet MouaHoot! ⚡',
             updatedAt: Date.now(),
-            settings: { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false },
+            settings: mergeSettings(),
             questions: [
                 {
                     id: 'q1', type: 'slide',
@@ -924,7 +1192,7 @@
                     id: uid('quiz'),
                     title: 'Nouveau Quiz sans titre',
                     updatedAt: Date.now(),
-                    settings: { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false },
+                    settings: mergeSettings(),
                     questions: [this.createDefaultQuestion('qcm')]
                 };
                 this.quizzes.unshift(quiz);
@@ -980,7 +1248,7 @@
                         id: uid('quiz'),
                         title: 'Quiz importé',
                         updatedAt: Date.now(),
-                        settings: { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false },
+                        settings: mergeSettings(),
                         questions: parsed.map(q => this.normalizeQuestion(q))
                     };
                 } else if (parsed && Array.isArray(parsed.questions)) {
@@ -988,7 +1256,7 @@
                         id: uid('quiz'),
                         title: parsed.title || 'Quiz importé',
                         updatedAt: Date.now(),
-                        settings: parsed.settings || { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false },
+                        settings: mergeSettings(parsed.settings),
                         questions: parsed.questions.map(q => this.normalizeQuestion(q))
                     };
                 } else {
@@ -1494,32 +1762,7 @@
             },
 
             openSettingsModal() {
-                const s = this.quiz.settings || { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false };
-                openModal('Paramètres du Quiz', `
-                    <div class="space-y-3 text-sm">
-                        <label class="flex items-center justify-between p-3 bg-purple-50 rounded-xl cursor-pointer">
-                            <span class="font-bold text-purple-950">Afficher questions & réponses sur smartphone</span>
-                            <input type="checkbox" id="st-show-phone" ${s.showOnPhone ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
-                        </label>
-                        <label class="flex items-center justify-between p-3 bg-purple-50 rounded-xl cursor-pointer">
-                            <span class="font-bold text-purple-950">Mélanger l'ordre des questions</span>
-                            <input type="checkbox" id="st-shuf-q" ${s.shuffleQuestions ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
-                        </label>
-                        <label class="flex items-center justify-between p-3 bg-purple-50 rounded-xl cursor-pointer">
-                            <span class="font-bold text-purple-950">Mélanger l'ordre des réponses</span>
-                            <input type="checkbox" id="st-shuf-a" ${s.shuffleAnswers ? 'checked' : ''} class="w-5 h-5 accent-purple-700">
-                        </label>
-                    </div>`, [
-                    { label: 'Fermer', className: 'px-5 py-2 rounded-xl font-bold bg-purple-700 text-white', onClick: () => {
-                        this.quiz.settings = {
-                            showOnPhone: $('st-show-phone').checked,
-                            shuffleQuestions: $('st-shuf-q').checked,
-                            shuffleAnswers: $('st-shuf-a').checked
-                        };
-                        this.autoSave();
-                        showToast('Paramètres enregistrés !', 'success');
-                    }}
-                ]);
+                openScoringSettingsModal(this.quiz, () => this.autoSave());
             },
 
             openAdvancedJsonModal() {
@@ -1647,11 +1890,13 @@
             peer: null, pin: null, sourceQuiz: null, activeQuestions: [],
             phase: 'lobby', currentIndex: 0, questionStartTime: 0, timerInterval: null, timeRemaining: 0, currentDuration: 20,
             players: new Map(), connections: new Map(), answers: new Map(),
-            settings: { showOnPhone: true, shuffleQuestions: false, shuffleAnswers: false },
+            settings: mergeSettings(),
 
             startSession(quizObj) {
                 this.cleanup();
                 this.sourceQuiz = quizObj || Store.quizzes[0];
+                this.sourceQuiz.settings = mergeSettings(this.sourceQuiz.settings);
+                this.settings = mergeSettings(this.sourceQuiz.settings);
                 showMainView('view-host');
                 showHostSubView('host-lobby');
                 $('host-header-pin').classList.add('hidden');
@@ -1666,10 +1911,7 @@
                 $('lobby-pin-display').textContent = this.pin;
                 $('header-pin-val').textContent = this.pin;
 
-                const s = this.sourceQuiz.settings || {};
-                $('opt-show-phone').checked = s.showOnPhone !== false;
-                $('opt-shuffle-q').checked = !!s.shuffleQuestions;
-                $('opt-shuffle-a').checked = !!s.shuffleAnswers;
+                this.syncLobbySettingsUI();
 
                 const joinUrl = `${window.location.origin}${window.location.pathname}?pin=${this.pin}`;
                 $('host-join-url').textContent = joinUrl;
@@ -1702,6 +1944,23 @@
             setPeerStatus(state, text) {
                 $('host-peer-text').textContent = text;
                 $('host-peer-dot').className = 'w-2.5 h-2.5 rounded-full ' + (state === 'ready' ? 'bg-green-400' : state === 'error' ? 'bg-red-500' : 'bg-yellow-400 animate-pulse');
+            },
+
+            syncLobbySettingsUI() {
+                const s = mergeSettings(this.sourceQuiz?.settings);
+                this.settings = s;
+                $('opt-show-phone').checked = s.showOnPhone !== false;
+                $('opt-shuffle-q').checked = !!s.shuffleQuestions;
+                $('opt-shuffle-a').checked = !!s.shuffleAnswers;
+                $('lobby-scoring-summary').textContent = formatScoringSummary(s);
+            },
+
+            openLobbySettings() {
+                if (!this.sourceQuiz) return;
+                this.sourceQuiz.settings.showOnPhone = $('opt-show-phone').checked;
+                this.sourceQuiz.settings.shuffleQuestions = $('opt-shuffle-q').checked;
+                this.sourceQuiz.settings.shuffleAnswers = $('opt-shuffle-a').checked;
+                openScoringSettingsModal(this.sourceQuiz, () => this.syncLobbySettingsUI());
             },
 
             handlePlayerMessage(conn, msg) {
@@ -1803,9 +2062,12 @@
             },
 
             startGame() {
-                this.settings.showOnPhone = $('opt-show-phone').checked;
-                this.settings.shuffleQuestions = $('opt-shuffle-q').checked;
-                this.settings.shuffleAnswers = $('opt-shuffle-a').checked;
+                this.sourceQuiz.settings = mergeSettings(this.sourceQuiz.settings);
+                this.sourceQuiz.settings.showOnPhone = $('opt-show-phone').checked;
+                this.sourceQuiz.settings.shuffleQuestions = $('opt-shuffle-q').checked;
+                this.sourceQuiz.settings.shuffleAnswers = $('opt-shuffle-a').checked;
+                Store.save();
+                this.settings = mergeSettings(this.sourceQuiz.settings);
 
                 let qs = JSON.parse(JSON.stringify(this.sourceQuiz.questions));
                 if (this.settings.shuffleQuestions) qs = shuffleArray(qs);
@@ -1892,7 +2154,7 @@
                     $('hq-timer').textContent = this.timeRemaining;
 
                     const hasSoundMedia = q.media && (q.media.type === 'audio' || q.media.type === 'video') && q.media.url;
-                    if (!hasSoundMedia) SoundEngine.playMusic('question');
+                    if (!hasSoundMedia || !this.settings.blindTestMuteBg) SoundEngine.playMusic('question');
                     else SoundEngine.stopMusic();
 
                     this.timerInterval = setInterval(() => {
@@ -1950,26 +2212,55 @@
                 const mult = q.pointsMultiplier ?? 1;
                 const correctArr = Array.isArray(q.correct) ? q.correct : [q.correct];
 
+                // 1ère passe : vérifier qui a juste et identifier le 1er joueur le plus rapide
+                const correctnessMap = new Map();
+                let fastestPid = null;
+                let fastestTime = Infinity;
+
                 this.players.forEach((p, pid) => {
                     const ans = this.answers.get(pid);
-                    let correct = false, pointsEarned = 0, streakBonus = 0;
-
+                    let correct = false;
                     if (ans && !isPoll) {
                         if (q.type === 'qcm' || q.type === 'tf') correct = correctArr.includes(Number(ans.value));
                         else if (q.type === 'short') correct = (q.acceptedAnswers || []).map(normalizeText).includes(normalizeText(ans.value));
                         else if (q.type === 'slider') correct = Math.abs(Number(ans.value) - Number(q.correctValue)) <= (Number(q.margin) || 0);
+                        if (correct && ans.timeMs < fastestTime) {
+                            fastestTime = ans.timeMs;
+                            fastestPid = pid;
+                        }
+                    }
+                    correctnessMap.set(pid, { ans, correct });
+                });
 
-                        if (correct) {
-                            const speedRatio = Math.max(0, 1 - (ans.timeMs / (this.currentDuration * 1000)));
-                            const base = Math.round((500 + 500 * speedRatio) * mult);
+                // 2e passe : appliquer la formule configurée (rapidité, bonus 1er, série, pénalité)
+                this.players.forEach((p, pid) => {
+                    const { ans, correct } = correctnessMap.get(pid);
+                    let res = { total: 0, basePts: 0, firstBonus: 0, streakBonus: 0, penalty: 0 };
+
+                    if (!isPoll) {
+                        if (ans && correct) {
                             p.streak += 1;
-                            streakBonus = p.streak >= 2 ? Math.min(500, (p.streak - 1) * 100) : 0;
-                            pointsEarned = base + streakBonus;
-                            p.score += pointsEarned;
-                        } else p.streak = 0;
-                    } else if (!isPoll) p.streak = 0;
+                            res = computeQuestionScore(this.settings, this.currentDuration, ans.timeMs, mult, true, p.streak, pid === fastestPid);
+                            p.score += res.total;
+                        } else {
+                            p.streak = 0;
+                            if (ans) {
+                                res = computeQuestionScore(this.settings, this.currentDuration, ans.timeMs, mult, false, 0, false);
+                                p.score += res.total;
+                                if (this.settings.preventNegative) p.score = Math.max(0, p.score);
+                            }
+                        }
+                    }
 
-                    p.lastResult = { isPoll, correct, pointsEarned, streakBonus };
+                    p.lastResult = {
+                        isPoll,
+                        correct: !!(ans && correct),
+                        pointsEarned: res.total,
+                        basePts: res.basePts,
+                        firstBonus: res.firstBonus,
+                        streakBonus: res.streakBonus,
+                        penalty: res.penalty
+                    };
                 });
 
                 this.players.forEach((p, pid) => {
@@ -2275,8 +2566,12 @@
 
             renderFeedback(result, rank) {
                 const screen = $('player-feedback');
+                const breakdown = $('pf-breakdown');
                 showPlayerSubView('player-feedback');
                 screen.classList.remove('bg-emerald-600', 'bg-red-600', 'bg-blue-600');
+                breakdown.classList.add('hidden');
+                breakdown.textContent = '';
+
                 if (result.isPoll) {
                     screen.classList.add('bg-blue-600');
                     $('pf-icon').textContent = '📊'; $('pf-title').textContent = 'Vote enregistré !'; $('pf-points').textContent = 'Sondage (0 pt)';
@@ -2284,11 +2579,32 @@
                 } else if (result.correct) {
                     screen.classList.add('bg-emerald-600');
                     $('pf-icon').textContent = '🎉'; $('pf-title').textContent = 'Bonne réponse !'; $('pf-points').textContent = `+ ${result.pointsEarned} pts`;
-                    if (this.streak >= 2) { $('pf-streak-val').textContent = this.streak; $('pf-streak-bonus').textContent = result.streakBonus; $('pf-streak-box').classList.remove('hidden'); }
-                    else $('pf-streak-box').classList.add('hidden');
+
+                    const details = [`+${result.basePts ?? result.pointsEarned} pts`];
+                    if (result.firstBonus > 0) details.push(`⚡ 1er +${result.firstBonus}`);
+                    if (result.streakBonus > 0) details.push(`🔥 Série x${this.streak} +${result.streakBonus}`);
+                    if (details.length > 1) {
+                        breakdown.textContent = details.join(' • ');
+                        breakdown.classList.remove('hidden');
+                    }
+
+                    if (result.streakBonus > 0) {
+                        $('pf-streak-val').textContent = this.streak;
+                        $('pf-streak-bonus').textContent = result.streakBonus;
+                        $('pf-streak-box').classList.remove('hidden');
+                    } else {
+                        $('pf-streak-box').classList.add('hidden');
+                    }
                 } else {
                     screen.classList.add('bg-red-600');
-                    $('pf-icon').textContent = '❌'; $('pf-title').textContent = 'Dommage !'; $('pf-points').textContent = '+ 0 pt';
+                    $('pf-icon').textContent = '❌'; $('pf-title').textContent = 'Dommage !';
+                    if (result.penalty > 0) {
+                        $('pf-points').textContent = `- ${result.penalty} pts`;
+                        breakdown.textContent = 'Pénalité de mauvaise réponse';
+                        breakdown.classList.remove('hidden');
+                    } else {
+                        $('pf-points').textContent = '+ 0 pt';
+                    }
                     $('pf-streak-box').classList.add('hidden');
                 }
                 $('pf-rank').textContent = formatRank(rank);
@@ -2377,6 +2693,7 @@
             // Hôte
             $('btn-host-home').onclick = () => { Host.cleanup(); showMainView('view-home'); };
             $('btn-toggle-mute').onclick = () => SoundEngine.toggleMute();
+            $('btn-lobby-scoring').onclick = () => Host.openLobbySettings();
             $('btn-lobby-edit').onclick = () => { Host.cleanup(); Studio.open(Host.sourceQuiz.id); };
             $('btn-start-game').onclick = () => Host.startGame();
             $('btn-skip-timer').onclick = () => Host.revealResults();
