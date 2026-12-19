@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>MouaHoot! v5.2 — Quiz Interactif Temps Réel</title>
+  <title>MouaHoot! v5.2.1 — Quiz Interactif Temps Réel</title>
 
   <!-- Tailwind CSS & Google Fonts (Inter) -->
   <script src="https://cdn.tailwindcss.com"></script>
@@ -687,8 +687,8 @@
     import { getFirestore, collection, doc, setDoc, deleteDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
     // ==================== VERSION & BUILD CONSTANTS ====================
-    const APP_VERSION = "v5.2";
-    const APP_BUILD_DATE = "19/12/2026 à 12:23";
+    const APP_VERSION = "v5.2.1";
+    const APP_BUILD_DATE = "19/12/2026 à 12:41";
     document.getElementById("app-version-badge").textContent = `MouaHoot! ${APP_VERSION} • Code du ${APP_BUILD_DATE}`;
 
     // Configuration PeerJS robuste partagée (STUN Google + Twilio)
@@ -777,7 +777,7 @@
     let ytIframeApiPromise = null;
     let hostMusicYtPlayer = null;
     let hostMusicPollTimer = null;
-    let hostMusicState = { ytId: null, ready: false, playing: false, ended: false, startSec: 0, endSec: 15, currentSec: 0, totalDuration: 0, seekedMiddle: false, error: '' };
+    let hostMusicState = { ytId: null, ready: false, playing: false, ended: false, autoPlay: true, hasStarted: false, startSec: 0, endSec: 15, currentSec: 0, totalDuration: 0, seekedMiddle: false, error: '' };
     function isBuzzerLike(type) { return type === 'buzzer' || type === 'music'; }
     let hostYtQuestionState = null;
     const REACTION_EMOJIS = [
@@ -897,7 +897,7 @@
       }
       const container = document.getElementById('host-yt-music-container');
       if (container) container.innerHTML = '';
-      hostMusicState = { ytId: null, ready: false, playing: false, ended: false, startSec: 0, endSec: MUSIC_CLIP_DURATION, currentSec: 0, totalDuration: 0, seekedMiddle: false, error: '' };
+      hostMusicState = { ytId: null, ready: false, playing: false, ended: false, autoPlay: true, hasStarted: false, startSec: 0, endSec: MUSIC_CLIP_DURATION, currentSec: 0, totalDuration: 0, seekedMiddle: false, error: '' };
     }
 
     function formatMusicSec(sec) {
@@ -926,6 +926,7 @@
         else if (!hostMusicState.ready) statusEl.textContent = '⏳ Chargement de l\'extrait YouTube (milieu du titre)...';
         else if (hostMusicState.playing) statusEl.textContent = '🎵 Lecture de l\'extrait en cours (15s au milieu)';
         else if (hostMusicState.ended) statusEl.textContent = '✅ Extrait de 15s terminé — cliquez sur Lecture pour réécouter';
+        else if (!hostMusicState.autoPlay && !hostMusicState.hasStarted) statusEl.textContent = '⏸️ Prêt (mode manuel) — cliquez sur Lecture pour lancer les 15s';
         else statusEl.textContent = '⏸️ En pause — cliquez sur Lecture pour reprendre';
       }
       if (timeEl) timeEl.textContent = `${formatMusicSec(elapsed)} / ${formatMusicSec(clipDur)}`;
@@ -936,8 +937,9 @@
       });
     }
 
-    function initHostMusicPlayer(ytUrl) {
+    function initHostMusicPlayer(ytUrl, autoPlay = true) {
       destroyHostMusicPlayer();
+      hostMusicState.autoPlay = autoPlay !== false;
       const ytId = extractYoutubeId(ytUrl);
       if (!ytId) {
         hostMusicState.error = 'Aucun lien YouTube valide configuré pour cette question musicale.';
@@ -979,8 +981,11 @@
               if (hostMuted) { try { ev.target.mute(); } catch(e){} }
               else { try { ev.target.unMute(); } catch(e){} }
               try { ev.target.seekTo(hostMusicState.startSec, true); } catch(e){}
-              if (!hostBuzzerWinner && !hostMuted) {
-                try { ev.target.playVideo(); hostMusicState.playing = true; } catch(e){}
+              if (hostMusicState.autoPlay && !hostBuzzerWinner && !hostMuted) {
+                try { ev.target.playVideo(); hostMusicState.playing = true; hostMusicState.hasStarted = true; } catch(e){}
+              } else {
+                try { ev.target.pauseVideo(); } catch(e){}
+                hostMusicState.playing = false;
               }
               updateHostMusicPlayerUI();
               syncHostRemotes();
@@ -1018,6 +1023,7 @@
               if (hostPhase !== 'question' || hostMusicState.ytId !== ytId) return;
               if (ev.data === YT.PlayerState.PLAYING) {
                 hostMusicState.playing = true;
+                hostMusicState.hasStarted = true;
                 hostMusicState.ended = false;
               } else if (ev.data === YT.PlayerState.PAUSED) {
                 hostMusicState.playing = false;
@@ -1058,6 +1064,7 @@
           if (hostMuted) hostMusicYtPlayer.mute(); else hostMusicYtPlayer.unMute();
           hostMusicYtPlayer.playVideo();
           hostMusicState.playing = true;
+          hostMusicState.hasStarted = true;
         } catch(e){}
       }
       updateHostMusicPlayerUI();
@@ -1073,6 +1080,7 @@
         if (hostMuted) hostMusicYtPlayer.mute(); else hostMusicYtPlayer.unMute();
         hostMusicYtPlayer.playVideo();
         hostMusicState.playing = true;
+        hostMusicState.hasStarted = true;
       } catch(e){}
       updateHostMusicPlayerUI();
       syncHostRemotes();
@@ -1315,12 +1323,12 @@
     function buildDemoQuiz() {
       return {
         id: 'quiz_' + Date.now(),
-        title: 'Quiz Démo Complet (15 modes — v5.2)',
+        title: 'Quiz Démo Complet (15 modes — v5.2.1)',
         updatedAt: Date.now(),
         rules: defaultRules(),
         questions: [
           {
-            id: 'q1', type: 'slide', title: 'Bienvenue dans le Quiz Démo MouaHoot! v5.2 🎯',
+            id: 'q1', type: 'slide', title: 'Bienvenue dans le Quiz Démo MouaHoot! v5.2.1 🎯',
             body: 'Ce quiz vous permet de tester les 15 types d\'écrans disponibles : QCM, Vrai/Faux, Réponse courte, Curseur, Puzzle, Place le pin\'s, Buzzer, Question musicale (15s YouTube), Dessin, Sondage, Échelles, Nuage de mots et Question ouverte.',
             timer: 0, pointsMult: 0, mediaType: 'none', mediaUrl: ''
           },
@@ -1369,7 +1377,7 @@
           {
             id: 'q8b', type: 'music', title: '🎵 QUESTION MUSICALE : Quel est ce célèbre morceau ?',
             mediaType: 'youtube', mediaUrl: 'https://www.youtube.com/watch?v=fJ9rUzIMcZQ',
-            timer: 30, pointsMult: 1
+            musicAutoPlay: true, timer: 30, pointsMult: 1
           },
           {
             id: 'q9', type: 'drawing', title: 'Dessinez un chat en 30 secondes ! 🐱',
@@ -2062,7 +2070,7 @@
       else if (type === 'pin') Object.assign(base, { title: 'Placez votre pin\'s sur Paris !', mediaType: 'image', mediaUrl: FRANCE_MAP_SVG, targetX: 51, targetY: 33, radius: 10, timer: 25 });
       else if (type === 'puzzle') Object.assign(base, { title: 'Remettez dans le bon ordre (1 → 4)', items: ['1er élément', '2e élément', '3e élément', '4e élément'], scoringMode: 'partial', timer: 30 });
       else if (type === 'buzzer') Object.assign(base, { title: 'Buzzer : soyez le plus rapide !', timer: 25, pointsMult: 1 });
-      else if (type === 'music') Object.assign(base, { title: 'Question musicale : trouvez le titre !', timer: 30, pointsMult: 1, mediaType: 'youtube', mediaUrl: '' });
+      else if (type === 'music') Object.assign(base, { title: 'Question musicale : trouvez le titre !', timer: 30, pointsMult: 1, mediaType: 'youtube', mediaUrl: '', musicAutoPlay: true });
 
       editingQuiz.questions.push(base);
       selectedQIndex = editingQuiz.questions.length - 1;
@@ -2505,8 +2513,9 @@
         `;
       } else if (q.type === 'music') {
         const ytOk = !!extractYoutubeId(q.mediaUrl || '');
+        const isAuto = q.musicAutoPlay !== false;
         typeHTML = `
-          <div class="mt-4 glass-light p-4 rounded-2xl border border-fuchsia-400/40 space-y-3">
+          <div class="mt-4 glass-light p-4 rounded-2xl border border-fuchsia-400/40 space-y-3.5">
             <div class="flex items-center gap-3">
               <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-fuchsia-600 to-purple-700 flex items-center justify-center text-2xl shrink-0 shadow-lg">🎵</div>
               <div>
@@ -2521,7 +2530,22 @@
                 oninput="updateQField('mediaType', 'youtube'); updateQField('mediaUrl', this.value);"
                 onchange="renderStudioEditor();" />
               <div class="text-[11px] font-bold ${ytOk ? 'text-emerald-300' : 'text-amber-300'}">
-                ${ytOk ? '✅ Lien YouTube reconnu — 15s au milieu seront lus automatiquement' : '⚠️ Collez un lien YouTube valide pour activer le lecteur audio intégré'}
+                ${ytOk ? (isAuto ? '✅ Lien YouTube reconnu — lecture automatique des 15s au milieu' : '✅ Lien YouTube reconnu — en pause au démarrage (lancement manuel par le présentateur)') : '⚠️ Collez un lien YouTube valide pour activer le lecteur audio intégré'}
+              </div>
+            </div>
+            <div class="pt-2 border-t border-white/10 space-y-2">
+              <label class="block text-xs font-bold text-fuchsia-200">▶️ Démarrage de la musique :</label>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button type="button" onclick="updateQField('musicAutoPlay', true); renderStudioEditor(); renderStudioSettings();"
+                  class="p-2.5 rounded-xl border text-left transition ${isAuto ? 'bg-fuchsia-600/35 border-fuchsia-400 text-white' : 'bg-slate-900/70 border-white/10 text-slate-300 hover:bg-white/10'}">
+                  <div class="font-extrabold text-xs">▶️ Lancement automatique</div>
+                  <div class="text-[11px] opacity-80">La musique démarre dès l'apparition de la question</div>
+                </button>
+                <button type="button" onclick="updateQField('musicAutoPlay', false); renderStudioEditor(); renderStudioSettings();"
+                  class="p-2.5 rounded-xl border text-left transition ${!isAuto ? 'bg-amber-500/25 border-amber-400 text-white' : 'bg-slate-900/70 border-white/10 text-slate-300 hover:bg-white/10'}">
+                  <div class="font-extrabold text-xs">⏸️ En pause (manuel)</div>
+                  <div class="text-[11px] opacity-80">Le présentateur lance la lecture via son interface</div>
+                </button>
               </div>
             </div>
           </div>
@@ -2847,6 +2871,15 @@
             <select class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-white/15 text-sm font-bold" onchange="updateQField('scoringMode', this.value)">
               <option value="partial" ${q.scoringMode==='partial'?'selected':''}>Points partiels (25% par élément bien placé)</option>
               <option value="exact" ${q.scoringMode==='exact'?'selected':''}>Tout ou rien (ordre exact requis)</option>
+            </select>
+          </div>
+        ` : ''}
+        ${q.type === 'music' ? `
+          <div>
+            <label class="block text-xs font-bold text-fuchsia-200 mb-1.5">🎵 Démarrage de la musique</label>
+            <select class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-fuchsia-400/35 text-sm font-bold" onchange="updateQField('musicAutoPlay', this.value === 'auto'); renderStudioEditor();">
+              <option value="auto" ${q.musicAutoPlay !== false ? 'selected' : ''}>▶️ Automatique</option>
+              <option value="manual" ${q.musicAutoPlay === false ? 'selected' : ''}>⏸️ Manuel (en pause)</option>
             </select>
           </div>
         ` : ''}
@@ -3610,6 +3643,8 @@
           ready: hostMusicState.ready,
           playing: hostMusicState.playing,
           ended: hostMusicState.ended,
+          autoPlay: hostMusicState.autoPlay,
+          hasStarted: hostMusicState.hasStarted,
           hasUrl: !!extractYoutubeId(q.mediaUrl || ''),
           error: hostMusicState.error || ''
         } : null,
@@ -3892,7 +3927,7 @@
 
       Object.values(hostPlayers).forEach(p => sendCurrentQuestionToPlayer(p));
       renderHostQuestionStage(q);
-      if (q.type === 'music') initHostMusicPlayer(q.mediaUrl);
+      if (q.type === 'music') initHostMusicPlayer(q.mediaUrl, q.musicAutoPlay !== false);
 
       if (hostTimer) clearInterval(hostTimer);
       hostTimeLeft = q.timer || 0;
@@ -4175,7 +4210,10 @@
                     <span class="eq-bar-item eq-bar-paused w-1.5 h-full rounded-full bg-cyan-400" style="animation-delay:0.45s"></span>
                   </div>
                   <div class="text-left min-w-0">
-                    <div class="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">🎵 Lecteur Audio — Extrait 15s (milieu)</div>
+                    <div class="flex items-center gap-2">
+                      <span class="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">🎵 Lecteur Audio — Extrait 15s (milieu)</span>
+                      <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${q.musicAutoPlay !== false ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-400/35' : 'bg-amber-500/20 text-amber-200 border border-amber-400/35'}">${q.musicAutoPlay !== false ? 'AUTO' : 'MANUEL'}</span>
+                    </div>
                     <div id="host-music-status" class="text-xs text-slate-300 truncate">⏳ Chargement de l'extrait YouTube...</div>
                   </div>
                 </div>
@@ -6613,7 +6651,7 @@
             <div class="glass rounded-2xl p-3.5 border border-fuchsia-400/45 space-y-2.5">
               <div class="flex items-center justify-between">
                 <span class="text-xs font-extrabold uppercase tracking-wider text-fuchsia-300">🎵 Audio YouTube (15s milieu)</span>
-                <span class="text-[11px] font-bold ${s.musicPlayer.playing ? 'text-emerald-300' : 'text-slate-400'}">${s.musicPlayer.playing ? 'En lecture' : (s.musicPlayer.ready ? 'En pause' : 'Chargement...')}</span>
+                <span class="text-[11px] font-bold ${s.musicPlayer.playing ? 'text-emerald-300' : (!s.musicPlayer.autoPlay && s.musicPlayer.ready && !s.musicPlayer.hasStarted ? 'text-amber-300' : 'text-slate-400')}">${s.musicPlayer.playing ? 'En lecture' : (s.musicPlayer.ready ? (!s.musicPlayer.autoPlay && !s.musicPlayer.hasStarted ? 'Prêt (manuel)' : 'En pause') : 'Chargement...')}</span>
               </div>
               <div class="grid grid-cols-2 gap-2">
                 <button type="button" onclick="sendRemoteCmd('music_toggle')" ${!s.musicPlayer.ready ? 'disabled' : ''} class="py-3 rounded-xl bg-gradient-to-r from-fuchsia-600 to-purple-600 font-black text-sm text-white btn-3d">
